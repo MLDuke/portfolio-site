@@ -69,6 +69,15 @@ export const ConnectorShape = defineComponent<{ kind: ConnectorShapeKind }>("Con
 export const Fill = defineComponent<{ colour: string }>("Fill");
 export const Stroke = defineComponent<{ colour: string; width: number; dash?: number[] }>("Stroke");
 
+/**
+ * The text drawn inside a box node, at `size` px in `colour`, with an
+ * optional colour swatch beside it. A style derives it from Label and Colour,
+ * so the label shown is a look choice and the node's data stays as it was.
+ */
+export const Caption = defineComponent<{ text: string; size: number; colour: string; swatch?: string }>(
+  "Caption",
+);
+
 // The two kinds, as lists, so tests can check who writes what. Node and
 // Connector count as data: they say what an entity is.
 
@@ -85,4 +94,4 @@ export const dataComponents = [
   Life,
 ] as const;
 
-export const lookComponents = [NodeShape, ConnectorShape, Fill, Stroke] as const;
+export const lookComponents = [NodeShape, ConnectorShape, Fill, Stroke, Caption] as const;
