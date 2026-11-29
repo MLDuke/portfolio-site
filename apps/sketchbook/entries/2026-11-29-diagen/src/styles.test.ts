@@ -14,13 +14,14 @@ import {
   Node,
   NodeShape,
   Stroke,
+  Weight,
 } from "./components.ts";
 import { World } from "./ecs.ts";
 import { generators } from "./generators/index.ts";
 import type { DiagramConfig } from "./pipeline.ts";
 import { build, connectAll } from "./pipeline.ts";
 import { fork } from "./rng.ts";
-import { restyle, styles } from "./styles.ts";
+import { dotSize, restyle, styles } from "./styles.ts";
 import { dataSnapshot, snapshot } from "./testing.ts";
 
 function graph(seed: number) {
@@ -57,6 +58,18 @@ describe("network style", () => {
     const [first, second] = world.query(Node);
     assert.equal(world.get(first, Fill)!.colour, "rgb(255 0 0)");
     assert.notEqual(world.get(second, Fill)!.colour, "rgb(255 0 0)");
+  });
+
+  it("sizes a node by its Weight, area in proportion, and leaves the rest alike", () => {
+    const world = graph(3);
+    const [a, b, c, d] = world.query(Node);
+    world.add(a, Weight, { value: 0.04 });
+    world.add(b, Weight, { value: 0.16 });
+    styles.network.apply(world);
+    const size = (n: number) => world.get(n, NodeShape)!.size;
+    assert.ok(Math.abs(size(b) - dotSize(0) - 2 * (size(a) - dotSize(0))) < 1e-9);
+    assert.equal(size(c), size(d));
+    assert.equal(size(c), dotSize(undefined));
   });
 });
 

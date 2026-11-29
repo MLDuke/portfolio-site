@@ -10,6 +10,7 @@ import type { Component, Entity } from "./ecs.ts";
 import { World } from "./ecs.ts";
 import { generators } from "./generators/index.ts";
 import { connect } from "./graph.ts";
+import type { ImageSource } from "./image.ts";
 import type { Rng } from "./rng.ts";
 import { fork } from "./rng.ts";
 import { slotScorers, strongestSlot, union } from "./rules/index.ts";
@@ -25,6 +26,8 @@ export interface Ctx {
   rng: Rng;
   /** Nodes go in [0, width] × [0, height]. */
   bounds: Bounds;
+  /** The source image, decoded, for the image generators. Absent when none is loaded. */
+  image?: ImageSource;
 }
 
 /** Places nodes. Writes data components only, never look components. */
@@ -96,8 +99,11 @@ export interface DiagramConfig {
   maxNodes?: number;
 }
 
-/** Builds the whole diagram from scratch. Same config and bounds, same world. */
-export function build(config: DiagramConfig, bounds: Bounds): World {
+/**
+ * Builds the whole diagram from scratch. Same config, bounds and image, same
+ * world. The image goes to every generator on ctx.image.
+ */
+export function build(config: DiagramConfig, bounds: Bounds, image?: ImageSource): World {
   const world = new World();
 
   // The index is the slot's, not its place among the slots that are on, so
@@ -108,7 +114,7 @@ export function build(config: DiagramConfig, bounds: Bounds): World {
     if (!gen) throw new Error(`build: no generator "${slot.id}"`);
     const by = `gen:${i}`;
     const before = new Set(world.query(Node));
-    gen.run(world, { ...gen.defaults, ...slot.params }, { rng: fork(config.seed, by), bounds });
+    gen.run(world, { ...gen.defaults, ...slot.params }, { rng: fork(config.seed, by), bounds, image });
     for (const n of world.query(Node)) {
       if (!before.has(n)) world.add(n, Origin, { by });
     }

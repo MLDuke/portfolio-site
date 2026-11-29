@@ -15,7 +15,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { TICK, ticksFor } from "./clock.ts";
 import { drawList } from "./draw.ts";
+import exampleUrl from "./example.png";
 import { generatorDials, generatorSlots } from "./generator-slots.ts";
+import { IMAGE_GENERATORS } from "./generators/index.ts";
+import { useImageInput } from "./image-input.tsx";
 import type { DiagramConfig, Slot } from "./pipeline.ts";
 import { build, nodesPlaced, step, ticksRun } from "./pipeline.ts";
 import { pickedRules, ruleDials, ruleSlots, SLOT_DEFAULTS } from "./rule-dials.ts";
@@ -87,6 +90,10 @@ export default function Diagen() {
   // not on every dial (the style dial restyles without a rebuild).
   const rulesKey = JSON.stringify(ruleSlots(rulesNow));
 
+  // The source image for the image generators: the eyes photo until a drop or
+  // "Choose image" replaces it.
+  const input = useImageInput(exampleUrl, "example.png");
+
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
 
@@ -142,8 +149,10 @@ export default function Diagen() {
       style: "network",
       maxNodes: live ? LIVE_MAX_NODES : undefined,
     };
-    return { config, world: build(config, { width: width - 2 * PAD, height: height - 2 * PAD }) };
-  }, [seed, slotsKey, rulesKey, width, height, live, restarts]);
+    const bounds = { width: width - 2 * PAD, height: height - 2 * PAD };
+    return { config, world: build(config, bounds, input.image ?? undefined) };
+  }, [seed, slotsKey, rulesKey, width, height, live, restarts, input.image]);
+  const usesImage = slots.some((s) => s.enabled !== false && IMAGE_GENERATORS.includes(s.id));
   const world = built?.world ?? null;
 
   /** One tick of the built world, with the force dials as they are now. */
@@ -197,6 +206,16 @@ export default function Diagen() {
 
   return (
     <div ref={containerRef} style={{ width: "100%", display: "flex", flexDirection: "column", gap: 16 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "#8b93a5" }}>
+        <button onClick={input.choose} style={buttonStyle}>
+          Choose image
+        </button>
+        {input.fileInput}
+        <span style={{ color: input.error ? "#e07a7a" : undefined }}>
+          {input.error ?? input.name}
+          {!input.error && input.name && !usesImage && " · pick Image pixels or Image palette in a generator slot to use it"}
+        </span>
+      </div>
       {live && (
         <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "#8b93a5" }}>
           <button onClick={() => setPlaying((v) => !v)} style={buttonStyle}>
@@ -220,7 +239,17 @@ export default function Diagen() {
           </span>
         </div>
       )}
-      {width > 0 && <SvgRenderer items={items} width={width} height={height} pad={PAD} />}
+      <div
+        {...input.dropTarget}
+        style={{
+          minHeight: height,
+          borderRadius: 8,
+          outline: input.dragging ? "2px dashed #3d7cf2" : "2px dashed transparent",
+          outlineOffset: 4,
+        }}
+      >
+        {width > 0 && <SvgRenderer items={items} width={width} height={height} pad={PAD} />}
+      </div>
     </div>
   );
 }

@@ -8,7 +8,7 @@ import type { DiagramConfig, Slot } from "./pipeline.ts";
 import { build, connectAll, nodesPlaced } from "./pipeline.ts";
 import { fork } from "./rng.ts";
 import { prepareRule, rules } from "./rules/index.ts";
-import { hashDrawList, nodePositions } from "./testing.ts";
+import { gradientImage, hashDrawList, nodePositions } from "./testing.ts";
 
 const bounds = { width: 600, height: 400 };
 
@@ -197,6 +197,37 @@ describe("build with rule slots", () => {
       bounds,
     );
     assert.equal(hashDrawList(drawList(alone)), hashDrawList(drawList(slotted)));
+  });
+});
+
+describe("build with an image", () => {
+  const withImage: DiagramConfig = {
+    seed: 3,
+    generators: [
+      { id: "scatter", params: { count: 20 } },
+      { id: "image-palette", params: { k: 6 } },
+    ],
+    rules: [{ id: "colour-similarity", params: { threshold: 0.2, softness: 0 } }],
+    style: "network",
+  };
+  const fromSlot = (w: World, by: string) => w.query(Node).filter((n) => w.get(n, Origin)?.by === by);
+
+  it("hands the image to the generators", () => {
+    const w = build(withImage, bounds, gradientImage);
+    assert.equal(fromSlot(w, "gen:1").length, 6);
+    assert.ok(connectors(w) > 0, "no palette colours were close enough to connect");
+  });
+
+  it("places no image nodes without an image, and leaves the other slots alone", () => {
+    const w = build(withImage, bounds);
+    assert.equal(fromSlot(w, "gen:1").length, 0);
+    assert.deepEqual(nodePositions(w), nodePositions(build(withImage, bounds, gradientImage)).slice(0, 20));
+  });
+
+  it("builds the same world from the same image", () => {
+    const a = hashDrawList(drawList(build(withImage, bounds, gradientImage)));
+    assert.equal(a, hashDrawList(drawList(build(withImage, bounds, gradientImage))));
+    assert.notEqual(a, hashDrawList(drawList(build({ ...withImage, seed: 4 }, bounds, gradientImage))));
   });
 });
 

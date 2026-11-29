@@ -11,7 +11,10 @@ the world.
 | `graph.ts` | `connect`, `disconnect`, `removeNode`, `connectorsOf`. At most one connector per node pair, in either direction. |
 | `rng.ts` | `mulberry32` and `fork(seed, label)`, so each phase and slot draws from its own seeded stream. |
 | `pipeline.ts` | The contracts (`Ctx`, `NodeGenerator`, `ConnectionRule`, `Style`, `TickSystem`, `DiagramConfig`), `build(config, bounds)` (with `maxNodes`, live mode's node cap), `nodesPlaced`, `connectAll`, and `step(world, config, dt)` for live mode. |
-| `generators/` | One file per generator (`scatter`, `poisson-disk`, `jittered-grid`); `index.ts` is the registry. |
+| `generators/` | One file per generator (`scatter`, `poisson-disk`, `jittered-grid`, `image-pixels`, `image-palette`); `index.ts` is the registry. `points.ts` is the point placement (random, Poisson, grid) they share. |
+| `image.ts` | `ImageSource`, the source image as decoded pixels, and plain maths over it: `fitContain`, pixel lookup, luminance. |
+| `image-input.tsx` | `useImageInput`: loads the source image (the default, a drop on the stage, or "Choose image") and decodes it in memory. Copied from Dot raster's. |
+| `example.png` | The default source image, Dot raster's eyes photo, copied in. |
 | `generator-slots.ts` | The generator slots' dials (fixed folders: a toggle, a generator select, each generator's params) and `generatorSlots`, which turns their values into config slots. |
 | `rules/` | One file per rule; `index.ts` is the registry, `prepareRule`, the union of slots (`combinedScorer`, `slotScorers`, `union`) and `strongestSlot`. |
 | `colour.ts` | sRGB ↔ OKLab, ΔE OK distance, and hex. The colour rule compares colours in OKLab. |
@@ -84,6 +87,12 @@ The text a box node shows, with its colour swatch. A style derives it from the
 node's `Label` and `Colour`, or generates one (`N12`) when there's no `Label`.
 It's a look, so the node's data never changes.
 _Avoid_: label (that's the data the caption is made from)
+
+**Source image**:
+The picture the image generators read, decoded to pixels in memory and never
+saved. It's fitted inside the bounds whole (`contain`), and nodes are placed
+in that rectangle. One per sketch, passed to every generator on `ctx.image`.
+_Avoid_: input (that's how it's loaded)
 
 **Elbow**:
 A connector drawn as three straight runs at right angles, turning at the

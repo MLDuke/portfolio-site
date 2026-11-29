@@ -15,9 +15,20 @@ import {
   Node,
   NodeShape,
   Stroke,
+  Weight,
 } from "./components.ts";
 import type { World } from "./ecs.ts";
 import type { Style } from "./pipeline.ts";
+
+/**
+ * A dot's diameter. A node with a Weight (a palette colour's share) is sized
+ * by it, area in proportion, from DOT up to DOT + WEIGHT_SIZE at the whole
+ * image; any other node is DOT.
+ */
+const DOT = 5;
+const WEIGHT_SIZE = 60;
+export const dotSize = (weight: number | undefined) =>
+  weight === undefined ? DOT : DOT + WEIGHT_SIZE * Math.sqrt(Math.min(1, Math.max(0, weight)));
 
 /** A generative network: small dots joined by thin straight lines. */
 export const network: Style = {
@@ -26,7 +37,7 @@ export const network: Style = {
   apply(world) {
     for (const n of world.query(Node)) {
       const c = world.get(n, Colour);
-      world.add(n, NodeShape, { kind: "dot", size: 5 });
+      world.add(n, NodeShape, { kind: "dot", size: dotSize(world.get(n, Weight)?.value) });
       world.add(n, Fill, { colour: c ? `rgb(${c.r} ${c.g} ${c.b})` : "#e6e8ec" });
     }
     for (const c of world.query(Connector)) {
