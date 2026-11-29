@@ -8,7 +8,8 @@
 // Live mode builds the world once, then steps that same world in fixed ticks
 // (clock.ts) and redraws on a frame counter. A dial that changes the build
 // (seed, generator slots, rules, size) builds afresh at tick 0; the force dials apply from
-// the next tick on.
+// the next tick on. While rewiring is on, so do the rule dials: rewiring scores
+// with them from the next tick, and the world isn't rebuilt.
 
 import { useDialKitController } from "dialkit";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -28,6 +29,7 @@ import type { Backdrop } from "./svg-renderer.tsx";
 import { SvgRenderer } from "./svg-renderer.tsx";
 import { batch } from "./svg-batch.ts";
 import { forceDefaults } from "./systems/force.ts";
+import { connectorsFormed, rewireDefaults } from "./systems/rewire.ts";
 
 // Room around the bounds, so a dot on the edge isn't clipped.
 const PAD = 12;
@@ -66,11 +68,23 @@ export default function Diagen() {
       // along connectors, a push between every pair, a pull to the centre.
       live: {
         mode: { type: "select", options: ["static", "live"], default: "static" },
+        layout: true,
         springLength: [forceDefaults.springLength, 5, 200, 1],
         springStrength: [forceDefaults.springStrength, 0, 20, 0.1],
         repulsion: [forceDefaults.repulsion, 0, 100000, 500],
         centrePull: [forceDefaults.centrePull, 0, 3, 0.01],
         damping: [forceDefaults.damping, 0, 20, 0.1],
+        // Rewiring forms and breaks connectors as the run goes, scored by the
+        // rules dials as they are now. On or off apart from the layout.
+        rewiring: {
+          enabled: true,
+          formRate: [rewireDefaults.formRate, 0, 30, 0.1],
+          breakRate: [rewireDefaults.breakRate, 0, 30, 0.1],
+          samples: [rewireDefaults.samples, 0, 2000, 10],
+          fadeIn: [rewireDefaults.fadeIn, 0, 3, 0.05],
+          fadeOut: [rewireDefaults.fadeOut, 0, 3, 0.05],
+          rebuildEvery: [rewireDefaults.rebuildEvery, 1, 240, 1],
+        },
       },
       // The source image, drawn under the network while an image generator
       // is in use, where the generators placed their nodes.
@@ -96,7 +110,8 @@ export default function Diagen() {
   useEffect(() => setPicked(pickedNow.split(",")), [pickedNow]);
   // The slots as a string, so the world rebuilds only when a rule dial changes,
   // not on every dial (the style dial restyles without a rebuild).
-  const rulesKey = JSON.stringify(ruleSlots(rulesNow));
+  const ruleSlotsNow = ruleSlots(rulesNow);
+  const rulesKey = JSON.stringify(ruleSlotsNow);
 
   // The source image for the image generators: the eyes photo until a drop or
   // "Choose image" replaces it.
@@ -131,9 +146,11 @@ export default function Diagen() {
   // The force dials, read by the loop at every tick, so moving one doesn't
   // rebuild: it changes the run from the next tick on.
   const systems = useRef<Slot[]>([]);
+  const { enabled: rewiringOn, ...rewiring } = p.live.rewiring;
   systems.current = [
     {
       id: "force",
+      enabled: p.live.layout,
       params: {
         springLength: p.live.springLength,
         springStrength: p.live.springStrength,
@@ -142,7 +159,19 @@ export default function Diagen() {
         damping: p.live.damping,
       },
     },
+    { id: "rewire", enabled: rewiringOn, params: rewiring },
   ];
+
+  // The rules the world is built with. While rewiring runs, a rule dial
+  // reaches the run through step(), at the next tick, so it mustn't rebuild
+  // the world; with rewiring off it rebuilds, as before. Switching rewiring
+  // off doesn't rebuild by itself. Static mode and restart always build with
+  // the rules as they are now.
+  const buildRulesKey = useRef(rulesKey);
+  const seenRulesKey = useRef(rulesKey);
+  if (!live || (!rewiringOn && rulesKey !== seenRulesKey.current)) buildRulesKey.current = rulesKey;
+  seenRulesKey.current = rulesKey;
+  const buildRules = buildRulesKey.current;
 
   // Built once per change to what build() reads, then stepped in place. A
   // switch of mode builds afresh too, so static always shows tick 0. The
@@ -153,13 +182,13 @@ export default function Diagen() {
     const config: DiagramConfig = {
       seed,
       generators: slots,
-      rules: JSON.parse(rulesKey) as DiagramConfig["rules"],
+      rules: JSON.parse(buildRules) as DiagramConfig["rules"],
       style: "network",
       maxNodes: live ? LIVE_MAX_NODES : undefined,
     };
     const bounds = { width: width - 2 * PAD, height: height - 2 * PAD };
     return { config, world: build(config, bounds, input.image ?? undefined) };
-  }, [seed, slotsKey, rulesKey, width, height, live, restarts, input.image]);
+  }, [seed, slotsKey, buildRules, width, height, live, restarts, input.image]);
   const usesImage = slots.some((s) => s.enabled !== false && IMAGE_GENERATORS.includes(s.id));
   const backdrop: Backdrop | null =
     usesImage && p.image.show && input.image && input.url
@@ -171,9 +200,17 @@ export default function Diagen() {
       : null;
   const world = built?.world ?? null;
 
-  /** One tick of the built world, with the force dials as they are now. */
-  const tick = () => {
-    if (built) step(built.world, { ...built.config, systems: systems.current }, TICK);
+  /**
+   * `ticks` ticks of the built world, with the live and rule dials as they are
+   * now. A tick system can't write looks, so any connector rewiring formed is
+   * given one afterwards, by restyling once.
+   */
+  const tick = (ticks = 1) => {
+    if (!built) return;
+    const formed = connectorsFormed(built.world);
+    const config = { ...built.config, rules: ruleSlotsNow, systems: systems.current };
+    for (let i = 0; i < ticks; i++) step(built.world, config, TICK);
+    if (connectorsFormed(built.world) !== formed) restyle(built.world, p.style);
   };
 
   // Looks don't depend on where nodes are, so a restyle per style change is
@@ -207,8 +244,10 @@ export default function Diagen() {
       const due = ticksFor(carry, last === null ? 0 : (now - last) / 1000);
       last = now;
       carry = due.carry;
-      for (let i = 0; i < due.ticks; i++) tickRef.current();
-      if (due.ticks > 0) setFrame((f) => f + 1);
+      if (due.ticks > 0) {
+        tickRef.current(due.ticks);
+        setFrame((f) => f + 1);
+      }
       raf = requestAnimationFrame(onFrame);
     };
     raf = requestAnimationFrame(onFrame);
@@ -245,7 +284,13 @@ export default function Diagen() {
           >
             step
           </button>
-          <button onClick={() => setRestarts((r) => r + 1)} style={buttonStyle}>
+          <button
+            onClick={() => {
+              buildRulesKey.current = rulesKey;
+              setRestarts((r) => r + 1);
+            }}
+            style={buttonStyle}
+          >
             restart
           </button>
           <span style={{ fontVariantNumeric: "tabular-nums" }}>

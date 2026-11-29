@@ -113,7 +113,16 @@ export function SvgRenderer({ items, width, height, pad, backdrop }: Props) {
               </text>
             );
           case "lines":
-            return <path key={i} d={item.d} fill="none" stroke={item.stroke} strokeWidth={item.width} />;
+            return (
+              <path
+                key={i}
+                d={item.d}
+                fill="none"
+                stroke={item.stroke}
+                strokeWidth={item.width}
+                strokeOpacity={item.alpha}
+              />
+            );
           case "dots":
             return <path key={i} d={item.d} fill={item.fill} />;
         }

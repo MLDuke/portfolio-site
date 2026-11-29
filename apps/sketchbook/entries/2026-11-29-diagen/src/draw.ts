@@ -3,13 +3,15 @@
 // so a Canvas renderer can draw the same list later.
 //
 // It reads look components plus Position, and draws only what has a look: an
-// entity the style skipped isn't drawn.
+// entity the style skipped isn't drawn. A connector's alpha is its Life fade,
+// or 1 without Life, so rewiring's connectors fade in and out.
 
 import {
   Caption,
   Connector,
   ConnectorShape,
   Fill,
+  Life,
   Node,
   NodeShape,
   Position,
@@ -78,15 +80,16 @@ export function drawList(world: World): DrawItem[] {
     if (!a || !b) continue;
     const shape = world.get(c, ConnectorShape)!;
     const { colour: stroke, width } = world.get(c, Stroke)!;
+    const alpha = world.get(c, Life)?.fade ?? 1;
     switch (shape.kind) {
       case "straight":
-        items.push({ kind: "line", x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke, width, alpha: 1 });
+        items.push({ kind: "line", x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke, width, alpha });
         break;
       case "curve":
-        items.push({ kind: "curve", ...curveControl(a, b), stroke, width, alpha: 1 });
+        items.push({ kind: "curve", ...curveControl(a, b), stroke, width, alpha });
         break;
       case "elbow":
-        items.push({ kind: "path", points: elbow(a, b), stroke, width, alpha: 1 });
+        items.push({ kind: "path", points: elbow(a, b), stroke, width, alpha });
         break;
     }
   }
