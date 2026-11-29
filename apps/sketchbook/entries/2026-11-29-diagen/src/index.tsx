@@ -18,11 +18,13 @@ import { drawList } from "./draw.ts";
 import exampleUrl from "./example.png";
 import { generatorDials, generatorSlots } from "./generator-slots.ts";
 import { IMAGE_GENERATORS } from "./generators/index.ts";
+import { fitContain } from "./image.ts";
 import { useImageInput } from "./image-input.tsx";
 import type { DiagramConfig, Slot } from "./pipeline.ts";
 import { build, nodesPlaced, step, ticksRun } from "./pipeline.ts";
 import { pickedRules, ruleDials, ruleSlots, SLOT_DEFAULTS } from "./rule-dials.ts";
 import { restyle, styles } from "./styles.ts";
+import type { Backdrop } from "./svg-renderer.tsx";
 import { SvgRenderer } from "./svg-renderer.tsx";
 import { batch } from "./svg-batch.ts";
 import { forceDefaults } from "./systems/force.ts";
@@ -69,6 +71,12 @@ export default function Diagen() {
         repulsion: [forceDefaults.repulsion, 0, 100000, 500],
         centrePull: [forceDefaults.centrePull, 0, 3, 0.01],
         damping: [forceDefaults.damping, 0, 20, 0.1],
+      },
+      // The source image, drawn under the network while an image generator
+      // is in use, where the generators placed their nodes.
+      image: {
+        show: true,
+        opacity: [0.5, 0, 1, 0.05],
       },
       regenerate: { type: "action", label: "Regenerate" },
       generators: generatorDials,
@@ -153,6 +161,14 @@ export default function Diagen() {
     return { config, world: build(config, bounds, input.image ?? undefined) };
   }, [seed, slotsKey, rulesKey, width, height, live, restarts, input.image]);
   const usesImage = slots.some((s) => s.enabled !== false && IMAGE_GENERATORS.includes(s.id));
+  const backdrop: Backdrop | null =
+    usesImage && p.image.show && input.image && input.url
+      ? {
+          ...fitContain(input.image, { width: width - 2 * PAD, height: height - 2 * PAD }),
+          href: input.url,
+          opacity: p.image.opacity,
+        }
+      : null;
   const world = built?.world ?? null;
 
   /** One tick of the built world, with the force dials as they are now. */
@@ -248,7 +264,7 @@ export default function Diagen() {
           outlineOffset: 4,
         }}
       >
-        {width > 0 && <SvgRenderer items={items} width={width} height={height} pad={PAD} />}
+        {width > 0 && <SvgRenderer items={items} width={width} height={height} pad={PAD} backdrop={backdrop} />}
       </div>
     </div>
   );

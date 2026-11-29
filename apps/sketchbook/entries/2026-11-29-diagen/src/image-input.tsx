@@ -36,6 +36,8 @@ async function decode(blob: Blob): Promise<ImageSource> {
 export interface ImageInput {
   /** The decoded image, or null until the first one loads. */
   image: ImageSource | null;
+  /** An object URL for the loaded file, to draw it at full resolution. Null with the image. */
+  url: string | null;
   /** The loaded file's name. */
   name: string | null;
   /** Why the last load failed, until one succeeds. */
@@ -58,6 +60,7 @@ export interface ImageInput {
 /** Starts on `defaultUrl`; a drop or a chosen file replaces it. */
 export function useImageInput(defaultUrl: string, defaultName: string): ImageInput {
   const [image, setImage] = useState<ImageSource | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -78,6 +81,11 @@ export function useImageInput(defaultUrl: string, defaultName: string): ImageInp
       }
       const decoded = await decode(blob);
       if (token !== loadToken.current) return;
+      // One object URL at a time: the previous image's is released here.
+      setUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(blob);
+      });
       setImage(decoded);
       setName(fileName);
       setError(null);
@@ -96,12 +104,20 @@ export function useImageInput(defaultUrl: string, defaultName: string): ImageInp
     };
   }, [defaultUrl, defaultName]);
 
+  // Release the last object URL when the sketch goes away.
+  const urlRef = useRef(url);
+  urlRef.current = url;
+  useEffect(() => () => {
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+  }, []);
+
   const loadFile = (file: File | undefined) => {
     if (file) void load(file, file.name);
   };
 
   return {
     image,
+    url,
     name,
     error,
     dragging,

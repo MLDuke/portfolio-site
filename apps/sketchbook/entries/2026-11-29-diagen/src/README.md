@@ -13,7 +13,7 @@ the world.
 | `pipeline.ts` | The contracts (`Ctx`, `NodeGenerator`, `ConnectionRule`, `Style`, `TickSystem`, `DiagramConfig`), `build(config, bounds)` (with `maxNodes`, live mode's node cap), `nodesPlaced`, `connectAll`, and `step(world, config, dt)` for live mode. |
 | `generators/` | One file per generator (`scatter`, `poisson-disk`, `jittered-grid`, `image-pixels`, `image-palette`); `index.ts` is the registry. `points.ts` is the point placement (random, Poisson, grid) they share. |
 | `image.ts` | `ImageSource`, the source image as decoded pixels, and plain maths over it: `fitContain`, pixel lookup, luminance. |
-| `image-input.tsx` | `useImageInput`: loads the source image (the default, a drop on the stage, or "Choose image") and decodes it in memory. Copied from Dot raster's. |
+| `image-input.tsx` | `useImageInput`: loads the source image (the default, a drop on the stage, or "Choose image") and decodes it in memory, with an object URL to draw it. Copied from Dot raster's. |
 | `example.png` | The default source image, Dot raster's eyes photo, copied in. |
 | `generator-slots.ts` | The generator slots' dials (fixed folders: a toggle, a generator select, each generator's params) and `generatorSlots`, which turns their values into config slots. |
 | `rules/` | One file per rule; `index.ts` is the registry, `prepareRule`, the union of slots (`combinedScorer`, `slotScorers`, `union`) and `strongestSlot`. |
@@ -22,7 +22,7 @@ the world.
 | `systems/` | Tick systems, one per file; `index.ts` is the registry. `force.ts` is the force layout. |
 | `clock.ts` | The fixed timestep: `TICK`, and `ticksFor`, which turns a frame's real time into at most 4 ticks. |
 | `draw.ts` | `drawList(world)`: the world as a plain list of shapes (circles, lines, curves, elbow paths, boxes, text), the renderer's only input. |
-| `svg-renderer.tsx` | Draws a draw list as SVG. |
+| `svg-renderer.tsx` | Draws a draw list as SVG, over an optional backdrop: the source image, while an image generator is in use. |
 | `svg-batch.ts` | `batch(items)`: merges runs of same-styled lines and dots into single paths, so live mode redraws a few elements instead of thousands. |
 | `testing.ts` | Snapshot and hash helpers for the tests. |
 | `rule-dials.ts` | The rule-slot dials: an enabled toggle, a rule select and the picked rule's params per slot, and reading them back as slots. |
