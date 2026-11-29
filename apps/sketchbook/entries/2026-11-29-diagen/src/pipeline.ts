@@ -5,14 +5,14 @@
 //
 // This file also holds the contracts every generator, rule and style meets.
 
-import { Node, Origin } from "./components.ts";
+import { Connector, Node, Origin } from "./components.ts";
 import type { Component, Entity } from "./ecs.ts";
 import { World } from "./ecs.ts";
 import { generators } from "./generators/index.ts";
 import { connect } from "./graph.ts";
 import type { Rng } from "./rng.ts";
 import { fork } from "./rng.ts";
-import { combinedScorer } from "./rules/index.ts";
+import { slotScorers, strongestSlot, union } from "./rules/index.ts";
 import { styles } from "./styles.ts";
 
 export interface Bounds {
@@ -57,14 +57,15 @@ export interface Style {
   apply(world: World): void;
 }
 
-/** One generator or rule in a slot, with its params. */
+/**
+ * One generator or rule in a slot, with its params. A slot's number is its
+ * index in the list, and it keeps that number while switched off: a disabled
+ * slot stays in the list with `enabled: false` rather than being removed, so
+ * 'rule:2' always means the third slot. Absent means on.
+ */
 export interface Slot {
   id: string;
   params: Record<string, unknown>;
-  /**
-   * Off when false; on when true or left out. A slot that's off stays in the
-   * list, so every slot keeps its index, and with it its stream and Origin.
-   */
   enabled?: boolean;
 }
 
@@ -93,7 +94,12 @@ export function build(config: DiagramConfig, bounds: Bounds): World {
     }
   });
 
-  connectAll(world, combinedScorer(world, config.rules), fork(config.seed, "connect"));
+  const ruleSlots = slotScorers(world, config.rules);
+  connectAll(world, union(ruleSlots.map((s) => s.score)), fork(config.seed, "connect"));
+  for (const c of world.query(Connector)) {
+    const { from, to } = world.get(c, Connector)!;
+    world.add(c, Origin, { by: `rule:${strongestSlot(ruleSlots, from, to)}` });
+  }
 
   const style = styles[config.style];
   if (!style) throw new Error(`build: no style "${config.style}"`);
