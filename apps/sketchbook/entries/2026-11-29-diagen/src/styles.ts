@@ -4,7 +4,19 @@
 //
 // Colours are literals that assume the dark stage.
 
-import { Colour, Connector, ConnectorShape, Fill, Node, NodeShape, Stroke } from "./components.ts";
+import {
+  Caption,
+  Colour,
+  Connector,
+  ConnectorShape,
+  Fill,
+  Label,
+  lookComponents,
+  Node,
+  NodeShape,
+  Stroke,
+} from "./components.ts";
+import type { World } from "./ecs.ts";
 import type { Style } from "./pipeline.ts";
 
 /** A generative network: small dots joined by thin straight lines. */
@@ -24,6 +36,58 @@ export const network: Style = {
   },
 };
 
+/** The network, with each connector bowed into a curve instead of a straight line. */
+export const networkCurved: Style = {
+  id: "network-curved",
+  label: "Network, curved",
+  apply(world) {
+    network.apply(world);
+    for (const c of world.query(Connector)) world.add(c, ConnectorShape, { kind: "curve" });
+  },
+};
+
+/**
+ * A technical diagram: labelled boxes joined by elbows. A node's Colour shows
+ * as a swatch inside its box; a node with no Label is captioned by its id.
+ */
+export const diagram: Style = {
+  id: "diagram",
+  label: "Diagram",
+  apply(world) {
+    for (const n of world.query(Node)) {
+      const c = world.get(n, Colour);
+      world.add(n, NodeShape, { kind: "box", size: 16 });
+      world.add(n, Fill, { colour: "#1b1f27" });
+      world.add(n, Stroke, { colour: "#4b5363", width: 1 });
+      world.add(n, Caption, {
+        text: world.get(n, Label)?.text ?? `N${n}`,
+        size: 9,
+        colour: "#d7dbe2",
+        ...(c && { swatch: `rgb(${c.r} ${c.g} ${c.b})` }),
+      });
+    }
+    for (const c of world.query(Connector)) {
+      world.add(c, ConnectorShape, { kind: "elbow" });
+      world.add(c, Stroke, { colour: "#596173", width: 1 });
+    }
+  },
+};
+
 export const styles: Record<string, Style> = {
   [network.id]: network,
+  [networkCurved.id]: networkCurved,
+  [diagram.id]: diagram,
 };
+
+/**
+ * Swaps a built world's look for another style's, in place. Every look
+ * component goes first, so nothing from the old style lingers; data
+ * components are never touched, so no node moves and no connection changes.
+ */
+export function restyle(world: World, id: string): World {
+  const style = styles[id];
+  if (!style) throw new Error(`restyle: no style "${id}"`);
+  for (const c of lookComponents) for (const e of world.query(c)) world.remove(e, c);
+  style.apply(world);
+  return world;
+}

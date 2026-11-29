@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { drawList } from "./draw.ts";
 import type { DiagramConfig } from "./pipeline.ts";
 import { build } from "./pipeline.ts";
+import { restyle, styles } from "./styles.ts";
 import { SvgRenderer } from "./svg-renderer.tsx";
 
 // Room around the bounds, so a dot on the edge isn't clipped.
@@ -24,6 +25,11 @@ export default function Diagen() {
       count: [150, 2, 1000, 1],
       p: [0.02, 0, 0.2, 0.001],
       height: [520, HEIGHT_MIN, 900, 10],
+      style: {
+        type: "select",
+        options: Object.values(styles).map((s) => ({ value: s.id, label: s.label })),
+        default: "network",
+      },
       regenerate: { type: "action", label: "Regenerate" },
     },
     {
@@ -51,16 +57,20 @@ export default function Diagen() {
   const seed = Math.round(p.seed);
   const count = Math.round(p.count);
 
-  const items = useMemo(() => {
-    if (width <= 2 * PAD) return [];
+  // The world is built without regard to the style dial, and restyled in
+  // place below, so switching looks never regenerates a node or connector.
+  const world = useMemo(() => {
+    if (width <= 2 * PAD) return null;
     const config: DiagramConfig = {
       seed,
       generators: [{ id: "scatter", params: { count } }],
       rules: [{ id: "random-chance", params: { p: p.p } }],
       style: "network",
     };
-    return drawList(build(config, { width: width - 2 * PAD, height: height - 2 * PAD }));
+    return build(config, { width: width - 2 * PAD, height: height - 2 * PAD });
   }, [seed, count, p.p, width, height]);
+
+  const items = useMemo(() => (world ? drawList(restyle(world, p.style)) : []), [world, p.style]);
 
   return (
     <div ref={containerRef} style={{ width: "100%" }}>

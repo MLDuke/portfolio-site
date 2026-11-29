@@ -37,6 +37,57 @@ export function SvgRenderer({ items, width, height, pad }: Props) {
             );
           case "circle":
             return <circle key={i} cx={item.x} cy={item.y} r={item.r} fill={item.fill} />;
+          case "path":
+            return (
+              <polyline
+                key={i}
+                points={item.points.map((pt) => `${pt.x},${pt.y}`).join(" ")}
+                fill="none"
+                stroke={item.stroke}
+                strokeWidth={item.width}
+                strokeOpacity={item.alpha}
+                strokeLinejoin="round"
+              />
+            );
+          case "curve":
+            return (
+              <path
+                key={i}
+                d={`M${item.x1},${item.y1} Q${item.cx},${item.cy} ${item.x2},${item.y2}`}
+                fill="none"
+                stroke={item.stroke}
+                strokeWidth={item.width}
+                strokeOpacity={item.alpha}
+              />
+            );
+          case "rect":
+            return (
+              <rect
+                key={i}
+                x={item.x}
+                y={item.y}
+                width={item.w}
+                height={item.h}
+                rx={item.r}
+                fill={item.fill}
+                stroke={item.stroke?.colour}
+                strokeWidth={item.stroke?.width}
+              />
+            );
+          case "text":
+            return (
+              <text
+                key={i}
+                x={item.x}
+                y={item.y}
+                fontSize={item.size}
+                fill={item.fill}
+                dominantBaseline="central"
+                fontFamily="ui-monospace, monospace"
+              >
+                {item.text}
+              </text>
+            );
         }
       })}
     </svg>
