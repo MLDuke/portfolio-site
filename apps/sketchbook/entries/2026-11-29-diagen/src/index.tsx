@@ -8,6 +8,7 @@
 import { useDialKitController } from "dialkit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { drawList } from "./draw.ts";
+import { generatorDials, generatorSlots } from "./generator-slots.ts";
 import type { DiagramConfig } from "./pipeline.ts";
 import { build } from "./pipeline.ts";
 import { SvgRenderer } from "./svg-renderer.tsx";
@@ -21,10 +22,10 @@ export default function Diagen() {
     "Diagen",
     {
       seed: [1, 1, 9999, 1],
-      count: [150, 2, 1000, 1],
       p: [0.02, 0, 0.2, 0.001],
       height: [520, HEIGHT_MIN, 900, 10],
       regenerate: { type: "action", label: "Regenerate" },
+      generators: generatorDials,
     },
     {
       // Regenerate moves to the next seed, so every picture it shows can be
@@ -49,18 +50,20 @@ export default function Diagen() {
 
   const height = Math.max(HEIGHT_MIN, Math.round(p.height));
   const seed = Math.round(p.seed);
-  const count = Math.round(p.count);
+  const slots = generatorSlots(p.generators);
+  // The memo keys on the slots' contents, so a new but equal list doesn't rebuild.
+  const slotsKey = JSON.stringify(slots);
 
   const items = useMemo(() => {
     if (width <= 2 * PAD) return [];
     const config: DiagramConfig = {
       seed,
-      generators: [{ id: "scatter", params: { count } }],
+      generators: slots,
       rules: [{ id: "random-chance", params: { p: p.p } }],
       style: "network",
     };
     return drawList(build(config, { width: width - 2 * PAD, height: height - 2 * PAD }));
-  }, [seed, count, p.p, width, height]);
+  }, [seed, slotsKey, p.p, width, height]);
 
   return (
     <div ref={containerRef} style={{ width: "100%" }}>

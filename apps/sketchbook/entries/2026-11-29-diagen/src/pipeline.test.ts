@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Connector, Node, Origin } from "./components.ts";
+import { Connector, Node, Origin, Position } from "./components.ts";
 import { drawList } from "./draw.ts";
 import { World } from "./ecs.ts";
 import { generators } from "./generators/index.ts";
-import type { DiagramConfig } from "./pipeline.ts";
+import type { DiagramConfig, Slot } from "./pipeline.ts";
 import { build, connectAll } from "./pipeline.ts";
 import { fork } from "./rng.ts";
 import { hashDrawList, nodePositions } from "./testing.ts";
@@ -71,6 +71,45 @@ describe("build", () => {
   it("rejects an unknown generator or style", () => {
     assert.throws(() => build({ ...config(), generators: [{ id: "nope", params: {} }] }, bounds), /no generator/);
     assert.throws(() => build({ ...config(), style: "nope" }, bounds), /no style/);
+  });
+});
+
+describe("generator slots", () => {
+  const slot1: Slot = { id: "scatter", params: { count: 40 } };
+  const slot3: Slot = { id: "jittered-grid", params: { cols: 6, rows: 4, jitter: 0.4 } };
+  const withSlot2 = (slot2: Slot): DiagramConfig => ({ ...config(), generators: [slot1, slot2, slot3] });
+
+  /** Positions of the nodes slot `by` made, in the order it made them. */
+  const positionsBy = (w: World, by: string) =>
+    w.query(Node).filter((n) => w.get(n, Origin)!.by === by).map((n) => w.get(n, Position)!);
+
+  it("doesn't move slots 1 and 3 when slot 2 turns on or its params change", () => {
+    const off = build(withSlot2({ id: "poisson-disk", params: { minDistance: 40 }, enabled: false }), bounds);
+    const variants = [
+      { id: "poisson-disk", params: { minDistance: 40 } },
+      { id: "poisson-disk", params: { minDistance: 90 } },
+      { id: "scatter", params: { count: 200 } },
+    ];
+    for (const slot2 of variants) {
+      const on = build(withSlot2(slot2), bounds);
+      assert.ok(positionsBy(on, "gen:1").length > 0);
+      assert.deepEqual(positionsBy(on, "gen:0"), positionsBy(off, "gen:0"));
+      assert.deepEqual(positionsBy(on, "gen:2"), positionsBy(off, "gen:2"));
+    }
+  });
+
+  it("places nothing for a slot that's off, and keeps the others' Origin", () => {
+    const w = build(withSlot2({ id: "scatter", params: { count: 30 }, enabled: false }), bounds);
+    const origins = new Set(w.query(Node).map((n) => w.get(n, Origin)!.by));
+    assert.deepEqual([...origins].sort(), ["gen:0", "gen:2"]);
+    assert.equal(positionsBy(w, "gen:0").length, 40);
+    assert.equal(positionsBy(w, "gen:2").length, 24);
+  });
+
+  it("gives each slot its own stream", () => {
+    const same: Slot = { id: "scatter", params: { count: 20 } };
+    const w = build({ ...config(), generators: [same, same] }, bounds);
+    assert.notDeepEqual(positionsBy(w, "gen:0"), positionsBy(w, "gen:1"));
   });
 });
 

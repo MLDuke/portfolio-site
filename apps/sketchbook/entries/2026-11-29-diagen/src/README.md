@@ -11,7 +11,8 @@ the world.
 | `graph.ts` | `connect`, `disconnect`, `removeNode`, `connectorsOf`. At most one connector per node pair, in either direction. |
 | `rng.ts` | `mulberry32` and `fork(seed, label)`, so each phase and slot draws from its own seeded stream. |
 | `pipeline.ts` | The contracts (`Ctx`, `NodeGenerator`, `ConnectionRule`, `Style`, `DiagramConfig`), `build(config, bounds)` and `connectAll`. |
-| `generators/` | One file per generator; `index.ts` is the registry. |
+| `generators/` | One file per generator (`scatter`, `poisson-disk`, `jittered-grid`); `index.ts` is the registry. |
+| `generator-slots.ts` | The generator slots' dials (fixed folders: a toggle, a generator select, each generator's params) and `generatorSlots`, which turns their values into config slots. |
 | `rules/` | One file per rule; `index.ts` is the registry, `prepareRule` and the union of slots. |
 | `styles.ts` | The styles and their registry. |
 | `draw.ts` | `drawList(world)`: the world as a plain list of shapes, the renderer's only input. |
@@ -43,7 +44,23 @@ One fixed-length step of live mode's simulation. A run is defined by its ticks,
 so tick N is the same on any machine, however fast it draws.
 _Avoid_: frame (that's one redraw of the screen, which may run several ticks or none)
 
+**Slot**:
+One of a fixed number of places in the config where a generator or rule goes,
+with its params and an on/off switch. A slot's number never changes, so its
+stream and its `Origin` (`gen:0` is slot 1) don't either.
+
 **Look component**:
 A component that says how an entity is drawn: its shape, fill or stroke. Only
 styles write these.
 _Avoid_: style component
+
+## Decisions
+
+**A slot that's off stays in the list.** `build()` forks each generator slot's
+stream, and tags its nodes' `Origin`, from the slot's index in
+`config.generators`. If slots that are off were filtered out first, turning
+slot 2 off would make slot 3 the second slot: it would draw from slot 2's
+stream and every one of its nodes would move. So `Slot` has an `enabled` flag,
+and a slot with `enabled: false` keeps its index and places nothing.
+`pipeline.test.ts` checks that turning slot 2 on, or changing its params, moves
+neither slot 1's nodes nor slot 3's.

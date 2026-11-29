@@ -61,6 +61,11 @@ export interface Style {
 export interface Slot {
   id: string;
   params: Record<string, unknown>;
+  /**
+   * Off when false; on when true or left out. A slot that's off stays in the
+   * list, so every slot keeps its index, and with it its stream and Origin.
+   */
+  enabled?: boolean;
 }
 
 export interface DiagramConfig {
@@ -74,7 +79,10 @@ export interface DiagramConfig {
 export function build(config: DiagramConfig, bounds: Bounds): World {
   const world = new World();
 
+  // The index is the slot's, not its place among the slots that are on, so
+  // turning one slot on or off never renumbers (and reshuffles) another.
   config.generators.forEach((slot, i) => {
+    if (slot.enabled === false) return;
     const gen = generators[slot.id];
     if (!gen) throw new Error(`build: no generator "${slot.id}"`);
     const by = `gen:${i}`;
