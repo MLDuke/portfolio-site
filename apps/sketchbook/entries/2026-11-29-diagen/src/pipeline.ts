@@ -10,6 +10,7 @@ import type { Component, Entity } from "./ecs.ts";
 import { World } from "./ecs.ts";
 import { generators } from "./generators/index.ts";
 import { connect } from "./graph.ts";
+import type { ImageSource } from "./image.ts";
 import type { Rng } from "./rng.ts";
 import { fork } from "./rng.ts";
 import { slotScorers, strongestSlot, union } from "./rules/index.ts";
@@ -25,6 +26,8 @@ export interface Ctx {
   rng: Rng;
   /** Nodes go in [0, width] × [0, height]. */
   bounds: Bounds;
+  /** The source image, decoded, for the image generators. Absent when none is loaded. */
+  image?: ImageSource;
 }
 
 /** Places nodes. Writes data components only, never look components. */
@@ -59,15 +62,23 @@ export interface Style {
 }
 
 /**
+ * What a tick system gets beyond Ctx: the config's rule slots as they are at
+ * this tick, so a rule changed mid-run reaches rewiring without a rebuild.
+ */
+export interface TickCtx extends Ctx {
+  rules: Slot[];
+}
+
+/**
  * Runs once per tick in live mode. Writes data components only (Position,
- * Velocity, later Life). dt is the tick's fixed length in seconds, never the
- * frame's, so a run replays the same on any machine.
+ * Velocity, Life, and connectors with their Origin). dt is the tick's fixed
+ * length in seconds, never the frame's, so a run replays the same on any machine.
  */
 export interface TickSystem<P> {
   id: string;
   label: string;
   defaults: P;
-  step(world: World, params: P, dt: number, ctx: Ctx): void;
+  step(world: World, params: P, dt: number, ctx: TickCtx): void;
 }
 
 /**
@@ -96,8 +107,11 @@ export interface DiagramConfig {
   maxNodes?: number;
 }
 
-/** Builds the whole diagram from scratch. Same config and bounds, same world. */
-export function build(config: DiagramConfig, bounds: Bounds): World {
+/**
+ * Builds the whole diagram from scratch. Same config, bounds and image, same
+ * world. The image goes to every generator on ctx.image.
+ */
+export function build(config: DiagramConfig, bounds: Bounds, image?: ImageSource): World {
   const world = new World();
 
   // The index is the slot's, not its place among the slots that are on, so
@@ -108,7 +122,7 @@ export function build(config: DiagramConfig, bounds: Bounds): World {
     if (!gen) throw new Error(`build: no generator "${slot.id}"`);
     const by = `gen:${i}`;
     const before = new Set(world.query(Node));
-    gen.run(world, { ...gen.defaults, ...slot.params }, { rng: fork(config.seed, by), bounds });
+    gen.run(world, { ...gen.defaults, ...slot.params }, { rng: fork(config.seed, by), bounds, image });
     for (const n of world.query(Node)) {
       if (!before.has(n)) world.add(n, Origin, { by });
     }
@@ -141,7 +155,8 @@ const runs = new WeakMap<World, { bounds: Bounds; rng: Rng; ticks: number; place
  * Runs one tick of length dt: every enabled system in config.systems, in order. The
  * world must come from build(), and is changed in place. The tick stream was
  * forked from the seed it was built with, so the same config and the same
- * ticks give the same world.
+ * ticks give the same world. Systems see config.rules as passed to this tick,
+ * which may differ from the rules the world was built with.
  */
 export function step(world: World, config: DiagramConfig, dt: number): void {
   const run = runs.get(world);
@@ -150,7 +165,11 @@ export function step(world: World, config: DiagramConfig, dt: number): void {
     if (slot.enabled === false) continue;
     const system = systems[slot.id];
     if (!system) throw new Error(`step: no system "${slot.id}"`);
-    system.step(world, { ...system.defaults, ...slot.params }, dt, { rng: run.rng, bounds: run.bounds });
+    system.step(world, { ...system.defaults, ...slot.params }, dt, {
+      rng: run.rng,
+      bounds: run.bounds,
+      rules: config.rules,
+    });
   }
   run.ticks++;
 }

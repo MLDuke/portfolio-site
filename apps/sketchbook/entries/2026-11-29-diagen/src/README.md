@@ -11,16 +11,19 @@ the world.
 | `graph.ts` | `connect`, `disconnect`, `removeNode`, `connectorsOf`. At most one connector per node pair, in either direction. |
 | `rng.ts` | `mulberry32` and `fork(seed, label)`, so each phase and slot draws from its own seeded stream. |
 | `pipeline.ts` | The contracts (`Ctx`, `NodeGenerator`, `ConnectionRule`, `Style`, `TickSystem`, `DiagramConfig`), `build(config, bounds)` (with `maxNodes`, live mode's node cap), `nodesPlaced`, `connectAll`, and `step(world, config, dt)` for live mode. |
-| `generators/` | One file per generator (`scatter`, `poisson-disk`, `jittered-grid`); `index.ts` is the registry. |
+| `generators/` | One file per generator (`scatter`, `poisson-disk`, `jittered-grid`, `image-pixels`, `image-palette`); `index.ts` is the registry. `points.ts` is the point placement (random, Poisson, grid) they share. |
+| `image.ts` | `ImageSource`, the source image as decoded pixels, and plain maths over it: `fitContain`, pixel lookup, luminance. |
+| `image-input.tsx` | `useImageInput`: loads the source image (the default, a drop on the stage, or "Choose image") and decodes it in memory, with an object URL to draw it. Copied from Dot raster's. |
+| `example.png` | The default source image, Dot raster's eyes photo, copied in. |
 | `generator-slots.ts` | The generator slots' dials (fixed folders: a toggle, a generator select, each generator's params) and `generatorSlots`, which turns their values into config slots. |
 | `rules/` | One file per rule; `index.ts` is the registry, `prepareRule`, the union of slots (`combinedScorer`, `slotScorers`, `union`) and `strongestSlot`. |
 | `colour.ts` | sRGB ↔ OKLab, ΔE OK distance, and hex. The colour rule compares colours in OKLab. |
 | `styles.ts` | The styles (network, curved network, diagram), their registry, and `restyle`, which swaps a built world's look in place. |
-| `systems/` | Tick systems, one per file; `index.ts` is the registry. `force.ts` is the force layout. |
+| `systems/` | Tick systems, one per file; `index.ts` is the registry. `force.ts` is the force layout; `rewire.ts` is rewiring, which forms and breaks connectors as the run goes. |
 | `clock.ts` | The fixed timestep: `TICK`, and `ticksFor`, which turns a frame's real time into at most 4 ticks. |
-| `draw.ts` | `drawList(world)`: the world as a plain list of shapes (circles, lines, curves, elbow paths, boxes, text), the renderer's only input. |
-| `svg-renderer.tsx` | Draws a draw list as SVG. |
-| `svg-batch.ts` | `batch(items)`: merges runs of same-styled lines and dots into single paths, so live mode redraws a few elements instead of thousands. |
+| `draw.ts` | `drawList(world)`: the world as a plain list of shapes (circles, lines, curves, elbow paths, boxes, text), the renderer's only input. A connector's alpha is its `Life` fade. |
+| `svg-renderer.tsx` | Draws a draw list as SVG, over an optional backdrop: the source image, while an image generator is in use. |
+| `svg-batch.ts` | `batch(items)`: merges runs of same-styled lines and dots into single paths, so live mode redraws a few elements instead of thousands. Fading lines merge by alpha, rounded to 16 levels: one path per level. |
 | `testing.ts` | Snapshot and hash helpers for the tests. |
 | `rule-dials.ts` | The rule-slot dials: an enabled toggle, a rule select and the picked rule's params per slot, and reading them back as slots. |
 | `index.tsx` | The sketch: dials, stage size, the renderer. |
@@ -47,6 +50,16 @@ time. `step` runs each system in `config.systems` with the world's own tick
 stream, forked from `fork(seed, 'tick')` when `build` made it. Real frame time
 only decides how many ticks to run (`clock.ts`), never how long one is.
 
+Rewiring samples `samples` random node pairs a tick, never all n². An
+unconnected pair forms with chance `formRate · score · dt`; an alive connector
+breaks with chance `breakRate · (1 − score) · dt`. It scores with
+`config.rules` as passed to that tick, not the rules the world was built with,
+so while rewiring is on the sketch changes a rule without rebuilding. It
+prepares the rules again when they change and every `rebuildEvery` ticks, so
+k-nearest follows moving nodes. A new connector's `Origin` is its strongest
+slot, as at build time. A tick system can't write looks, so the sketch restyles
+after any tick that formed a connector.
+
 ## Language
 
 **Score**:
@@ -71,8 +84,22 @@ _Avoid_: frame (that's one redraw of the screen, which may run several ticks or 
 
 **Run**:
 A live world's ticks, counted from tick 0, the world `build` made. Restarting
-or changing anything `build` reads starts a new run. The same config gives the
-same run.
+or changing anything `build` reads starts a new run, except the rules while
+rewiring is on: the run takes those up at its next tick. The same config gives
+the same run.
+
+**Forming**:
+A connector rewiring has just made, fading in over `fadeIn` seconds. Its pair
+isn't scored again until it's alive.
+
+**Alive**:
+A connector at full strength, the only kind rewiring can break. One without a
+`Life` component, as every connector `build` makes is, counts as alive.
+
+**Breaking**:
+A connector rewiring has broken, fading out over `fadeOut` seconds, then
+despawned. Its pair can't form again until it's gone, so it never flickers.
+_Avoid_: dying, removed (it's still there, and still pulls, until the fade ends)
 
 **Look component**:
 A component that says how an entity is drawn: its shape, fill, stroke or
@@ -84,6 +111,12 @@ The text a box node shows, with its colour swatch. A style derives it from the
 node's `Label` and `Colour`, or generates one (`N12`) when there's no `Label`.
 It's a look, so the node's data never changes.
 _Avoid_: label (that's the data the caption is made from)
+
+**Source image**:
+The picture the image generators read, decoded to pixels in memory and never
+saved. It's fitted inside the bounds whole (`contain`), and nodes are placed
+in that rectangle. One per sketch, passed to every generator on `ctx.image`.
+_Avoid_: input (that's how it's loaded)
 
 **Elbow**:
 A connector drawn as three straight runs at right angles, turning at the

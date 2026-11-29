@@ -6,6 +6,7 @@
 
 import type { DialConfig } from "dialkit";
 import { generators } from "./generators/index.ts";
+import { LAYOUTS } from "./generators/points.ts";
 import type { Slot } from "./pipeline.ts";
 
 export const SLOT_COUNT = 3;
@@ -26,6 +27,13 @@ export const paramRanges: Record<string, Record<string, [number, number, number]
   // Below 20, a wide stage passes the 1,000-node cap.
   "poisson-disk": { minDistance: [20, 160, 1] },
   "jittered-grid": { cols: [1, 40, 1], rows: [1, 25, 1], jitter: [0, 1, 0.01] },
+  "image-pixels": { count: [2, 1000, 1], luminance: [0, 1, 0.01] },
+  "image-palette": { k: [1, 24, 1] },
+};
+
+/** The choices for every param that's a select rather than a number. */
+export const paramOptions: Record<string, Record<string, readonly string[]>> = {
+  "image-pixels": { layout: LAYOUTS },
 };
 
 /** The dials key for slot i (0-based), as the panel shows it: "slot 1", "slot 2", … */
@@ -45,8 +53,12 @@ function slotDials(i: number): DialConfig {
   for (const gen of Object.values(generators)) {
     const params: DialConfig = {};
     if (gen.id !== selected) params._collapsed = true;
-    for (const [name, [min, max, step]] of Object.entries(paramRanges[gen.id] ?? {})) {
-      params[name] = [gen.defaults[name] as number, min, max, step];
+    // In the order the generator lists its defaults.
+    for (const [name, value] of Object.entries(gen.defaults)) {
+      const range = paramRanges[gen.id]?.[name];
+      const options = paramOptions[gen.id]?.[name];
+      if (range) params[name] = [value as number, ...range];
+      else if (options) params[name] = { type: "select", options: [...options], default: value as string };
     }
     folder[gen.label] = params;
   }
@@ -74,6 +86,10 @@ export function generatorSlots(values: Values): Slot[] {
     for (const [name, [, , step]] of Object.entries(paramRanges[id] ?? {})) {
       const v = raw[name];
       if (typeof v === "number") params[name] = step >= 1 ? Math.round(v) : v;
+    }
+    for (const [name, options] of Object.entries(paramOptions[id] ?? {})) {
+      const v = raw[name];
+      if (typeof v === "string" && options.includes(v)) params[name] = v;
     }
     const enabled = typeof slot.enabled === "boolean" ? slot.enabled : SLOT_DEFAULTS[i].enabled;
     return { id, params, enabled };

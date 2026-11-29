@@ -10,7 +10,7 @@ import { World } from "../ecs.ts";
 import { generators } from "../generators/index.ts";
 import { fork } from "../rng.ts";
 import { looksWritten } from "../testing.ts";
-import { combinedScorer, prepareRule, rules, slotScorers, strongestSlot } from "./index.ts";
+import { combinedScorer, prepareRule, rules, scoreSlots, slotScorers, strongestSlot, union } from "./index.ts";
 
 /** Nodes with every data component a rule might read, filled in from the seed. */
 function richWorld(seed: number, count = 40) {
@@ -293,5 +293,24 @@ describe("strongestSlot", () => {
 
   it("is -1 with no slots", () => {
     assert.equal(strongestSlot([], 1, 2), -1);
+  });
+});
+
+describe("scoreSlots", () => {
+  it("agrees with union() and strongestSlot(), calling each scorer once", () => {
+    const world = richWorld(15, 20);
+    const slots = slotScorers(world, [
+      { id: "distance", params: { maxDistance: 200 } },
+      { id: "k-nearest", params: { k: 2 } },
+    ]);
+    let calls = 0;
+    const counted = slots.map((s) => ({ slot: s.slot, score: (a: Entity, b: Entity) => (calls++, s.score(a, b)) }));
+    const together = union(slots.map((s) => s.score));
+    for (const [a, b] of pairs(world.query(Node))) {
+      calls = 0;
+      assert.deepEqual(scoreSlots(counted, a, b), { score: together(a, b), strongest: strongestSlot(slots, a, b) });
+      assert.equal(calls, slots.length);
+    }
+    assert.deepEqual(scoreSlots([], 1, 2), { score: 0, strongest: -1 });
   });
 });

@@ -54,8 +54,13 @@ export const Label = defineComponent<{ text: string }>("Label");
 
 export type LifeState = "forming" | "alive" | "breaking";
 
-/** Drives a connector's fade in and out. `age` is in seconds since the state began. */
-export const Life = defineComponent<{ age: number; state: LifeState }>("Life");
+/**
+ * A connector's lifecycle, written by rewiring: forming (fading in), alive,
+ * then breaking (fading out, then despawned). `age` is in seconds since the
+ * state began; `fade`, 0–1, is how visible it is now and multiplies its alpha.
+ * A connector without Life counts as alive, at full alpha.
+ */
+export const Life = defineComponent<{ age: number; state: LifeState; fade: number }>("Life");
 
 // Look
 

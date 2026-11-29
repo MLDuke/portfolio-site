@@ -88,3 +88,24 @@ export function strongestSlot(slots: SlotScorer[], a: Entity, b: Entity): number
   }
   return best;
 }
+
+/**
+ * A pair's union score and its strongest slot together, from one call to each
+ * slot's scorer, where union() then strongestSlot() would call each twice.
+ * Rewiring uses it to keep its scoring to one pass per sampled pair.
+ */
+export function scoreSlots(slots: SlotScorer[], a: Entity, b: Entity): { score: number; strongest: number } {
+  let miss = 1;
+  let strongest = -1;
+  let best = -Infinity;
+  for (const { slot, score } of slots) {
+    const s = score(a, b);
+    miss *= 1 - s;
+    if (s > best) {
+      strongest = slot;
+      best = s;
+    }
+  }
+  // One slot gives exactly its own score, as union() does.
+  return { score: slots.length === 1 ? best : 1 - miss, strongest };
+}

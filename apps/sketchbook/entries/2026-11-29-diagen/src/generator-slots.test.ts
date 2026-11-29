@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { DialConfig } from "dialkit";
-import { generatorDials, generatorSlots, paramRanges, SLOT_COUNT, slotKey } from "./generator-slots.ts";
+import { generatorDials, generatorSlots, paramOptions, paramRanges, SLOT_COUNT, slotKey } from "./generator-slots.ts";
 import { generators } from "./generators/index.ts";
 
 /** The values dialkit starts a folder with: each dial's default. */
@@ -42,16 +42,30 @@ describe("generator slots", () => {
     }
   });
 
-  it("has a range for every param of every generator, holding its default", () => {
+  it("has a range or options for every param of every generator, holding its default", () => {
     for (const gen of Object.values(generators)) {
       const ranges = paramRanges[gen.id];
+      const options = paramOptions[gen.id] ?? {};
       assert.ok(ranges, `no ranges for ${gen.id}`);
-      assert.deepEqual(Object.keys(ranges).sort(), Object.keys(gen.defaults).sort());
+      assert.deepEqual([...Object.keys(ranges), ...Object.keys(options)].sort(), Object.keys(gen.defaults).sort());
       for (const [name, [min, max]] of Object.entries(ranges)) {
         const d = gen.defaults[name] as number;
         assert.ok(d >= min && d <= max, `${gen.id}.${name} default ${d} is outside [${min}, ${max}]`);
       }
+      for (const [name, choices] of Object.entries(options)) {
+        assert.ok(choices.includes(gen.defaults[name] as string), `${gen.id}.${name} default isn't a choice`);
+      }
     }
+  });
+
+  it("reads a select param, and falls back to the default for a value it doesn't offer", () => {
+    const values = defaultsOf(generatorDials);
+    const s1 = values[slotKey(0)] as Record<string, Record<string, unknown>>;
+    s1.generator = "image-pixels" as never;
+    s1["Image pixels"].layout = "grid";
+    assert.deepEqual(generatorSlots(values)[0].params, { count: 600, layout: "grid", luminance: 0.02 });
+    s1["Image pixels"].layout = "spiral";
+    assert.equal(generatorSlots(values)[0].params.layout, undefined);
   });
 
   it("reads only the selected generator's params", () => {
