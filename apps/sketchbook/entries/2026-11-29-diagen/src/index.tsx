@@ -7,7 +7,7 @@
 //
 // Live mode builds the world once, then steps that same world in fixed ticks
 // (clock.ts) and redraws on a frame counter. A dial that changes the build
-// (seed, count, rules, size) builds afresh at tick 0; the force dials apply from
+// (seed, generator slots, rules, size) builds afresh at tick 0; the force dials apply from
 // the next tick on.
 
 import { useDialKitController } from "dialkit";
@@ -15,8 +15,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { TICK, ticksFor } from "./clock.ts";
 import { drawList } from "./draw.ts";
+import { generatorDials, generatorSlots } from "./generator-slots.ts";
 import type { DiagramConfig, Slot } from "./pipeline.ts";
-import { build, step, ticksRun } from "./pipeline.ts";
+import { build, nodesPlaced, step, ticksRun } from "./pipeline.ts";
 import { pickedRules, ruleDials, ruleSlots, SLOT_DEFAULTS } from "./rule-dials.ts";
 import { restyle, styles } from "./styles.ts";
 import { SvgRenderer } from "./svg-renderer.tsx";
@@ -50,7 +51,6 @@ export default function Diagen() {
     "Diagen",
     {
       seed: [1, 1, 9999, 1],
-      count: [150, 2, 1000, 1],
       height: [520, HEIGHT_MIN, 900, 10],
       style: {
         type: "select",
@@ -68,6 +68,7 @@ export default function Diagen() {
         damping: [forceDefaults.damping, 0, 20, 0.1],
       },
       regenerate: { type: "action", label: "Regenerate" },
+      generators: generatorDials,
       rules: ruleDials(picked),
     },
     {
@@ -101,8 +102,9 @@ export default function Diagen() {
   const live = p.live.mode === "live";
   const height = Math.max(HEIGHT_MIN, Math.round(p.height));
   const seed = Math.round(p.seed);
-  const asked = Math.round(p.count);
-  const count = live ? Math.min(asked, LIVE_MAX_NODES) : asked;
+  const slots = generatorSlots(p.generators);
+  // The memo keys on the slots' contents, so a new but equal list doesn't rebuild.
+  const slotsKey = JSON.stringify(slots);
 
   // Bumped by "restart", to build the same world again at tick 0.
   const [restarts, setRestarts] = useState(0);
@@ -135,12 +137,13 @@ export default function Diagen() {
     if (width <= 2 * PAD) return null;
     const config: DiagramConfig = {
       seed,
-      generators: [{ id: "scatter", params: { count } }],
+      generators: slots,
       rules: JSON.parse(rulesKey) as DiagramConfig["rules"],
       style: "network",
+      maxNodes: live ? LIVE_MAX_NODES : undefined,
     };
     return { config, world: build(config, { width: width - 2 * PAD, height: height - 2 * PAD }) };
-  }, [seed, count, rulesKey, width, height, live, restarts]);
+  }, [seed, slotsKey, rulesKey, width, height, live, restarts]);
   const world = built?.world ?? null;
 
   /** One tick of the built world, with the force dials as they are now. */
@@ -212,7 +215,8 @@ export default function Diagen() {
           </button>
           <span style={{ fontVariantNumeric: "tabular-nums" }}>
             tick {world ? ticksRun(world) : 0}
-            {asked > count && ` · live mode runs the first ${LIVE_MAX_NODES} of ${asked} nodes`}
+            {world && nodesPlaced(world) > LIVE_MAX_NODES &&
+              ` · live mode runs the first ${LIVE_MAX_NODES} of ${nodesPlaced(world)} nodes`}
           </span>
         </div>
       )}

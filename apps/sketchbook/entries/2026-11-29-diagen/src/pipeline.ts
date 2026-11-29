@@ -89,13 +89,21 @@ export interface DiagramConfig {
   style: string;
   /** Tick systems, run in order by step(). Live mode only; build() ignores them. */
   systems?: Slot[];
+  /**
+   * At most this many nodes: the first ones placed, in slot order. The rest
+   * are dropped before connecting. Live mode sets it to its node budget.
+   */
+  maxNodes?: number;
 }
 
 /** Builds the whole diagram from scratch. Same config and bounds, same world. */
 export function build(config: DiagramConfig, bounds: Bounds): World {
   const world = new World();
 
+  // The index is the slot's, not its place among the slots that are on, so
+  // turning one slot on or off never renumbers (and reshuffles) another.
   config.generators.forEach((slot, i) => {
+    if (slot.enabled === false) return;
     const gen = generators[slot.id];
     if (!gen) throw new Error(`build: no generator "${slot.id}"`);
     const by = `gen:${i}`;
@@ -105,6 +113,9 @@ export function build(config: DiagramConfig, bounds: Bounds): World {
       if (!before.has(n)) world.add(n, Origin, { by });
     }
   });
+
+  const placed = world.query(Node);
+  if (config.maxNodes !== undefined) for (const n of placed.slice(Math.max(0, config.maxNodes))) world.despawn(n);
 
   const ruleSlots = slotScorers(world, config.rules);
   connectAll(world, union(ruleSlots.map((s) => s.score)), fork(config.seed, "connect"));
@@ -117,13 +128,14 @@ export function build(config: DiagramConfig, bounds: Bounds): World {
   if (!style) throw new Error(`build: no style "${config.style}"`);
   style.apply(world);
 
-  runs.set(world, { bounds, rng: fork(config.seed, "tick"), ticks: 0 });
+  runs.set(world, { bounds, rng: fork(config.seed, "tick"), ticks: 0, placed: placed.length });
   return world;
 }
 
 // What step() needs that the world doesn't hold: the bounds it was built in,
 // and its one tick stream, forked once so every tick draws the next numbers.
-const runs = new WeakMap<World, { bounds: Bounds; rng: Rng; ticks: number }>();
+// `placed` is how many nodes the generators placed, before maxNodes dropped any.
+const runs = new WeakMap<World, { bounds: Bounds; rng: Rng; ticks: number; placed: number }>();
 
 /**
  * Runs one tick of length dt: every enabled system in config.systems, in order. The
@@ -141,6 +153,11 @@ export function step(world: World, config: DiagramConfig, dt: number): void {
     system.step(world, { ...system.defaults, ...slot.params }, dt, { rng: run.rng, bounds: run.bounds });
   }
   run.ticks++;
+}
+
+/** How many nodes the generators placed, counting any that maxNodes dropped. */
+export function nodesPlaced(world: World): number {
+  return runs.get(world)?.placed ?? 0;
 }
 
 /** How many ticks step() has run on this world. 0 for a fresh build. */

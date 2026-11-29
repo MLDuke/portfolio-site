@@ -10,8 +10,9 @@ the world.
 | `components.ts` | Every component. Data components (`Colour`, `Weight`, `Label`) are written by generators and rules; look components (`NodeShape`, `Fill`, `Stroke`, `Caption`, …) only by styles. |
 | `graph.ts` | `connect`, `disconnect`, `removeNode`, `connectorsOf`. At most one connector per node pair, in either direction. |
 | `rng.ts` | `mulberry32` and `fork(seed, label)`, so each phase and slot draws from its own seeded stream. |
-| `pipeline.ts` | The contracts (`Ctx`, `NodeGenerator`, `ConnectionRule`, `Style`, `TickSystem`, `DiagramConfig`), `build(config, bounds)`, `connectAll`, and `step(world, config, dt)` for live mode. |
-| `generators/` | One file per generator; `index.ts` is the registry. |
+| `pipeline.ts` | The contracts (`Ctx`, `NodeGenerator`, `ConnectionRule`, `Style`, `TickSystem`, `DiagramConfig`), `build(config, bounds)` (with `maxNodes`, live mode's node cap), `nodesPlaced`, `connectAll`, and `step(world, config, dt)` for live mode. |
+| `generators/` | One file per generator (`scatter`, `poisson-disk`, `jittered-grid`); `index.ts` is the registry. |
+| `generator-slots.ts` | The generator slots' dials (fixed folders: a toggle, a generator select, each generator's params) and `generatorSlots`, which turns their values into config slots. |
 | `rules/` | One file per rule; `index.ts` is the registry, `prepareRule`, the union of slots (`combinedScorer`, `slotScorers`, `union`) and `strongestSlot`. |
 | `colour.ts` | sRGB ↔ OKLab, ΔE OK distance, and hex. The colour rule compares colours in OKLab. |
 | `styles.ts` | The styles (network, curved network, diagram), their registry, and `restyle`, which swaps a built world's look in place. |
@@ -87,3 +88,14 @@ _Avoid_: label (that's the data the caption is made from)
 **Elbow**:
 A connector drawn as three straight runs at right angles, turning at the
 midpoint. It runs first along whichever axis its ends are further apart on.
+
+## Decisions
+
+**A generator slot that's off stays in the list.** This is the slot rule
+above, and for generators it matters most. `build()` forks each generator
+slot's stream, and tags its nodes' `Origin`, from the slot's index in
+`config.generators`. If slots that are off were filtered out first, turning
+slot 2 off would make slot 3 the second slot: it would draw from slot 2's
+stream and every one of its nodes would move. `pipeline.test.ts` checks that
+turning slot 2 on, or changing its params, moves neither slot 1's nodes nor
+slot 3's.
