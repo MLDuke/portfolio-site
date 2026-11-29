@@ -7,7 +7,7 @@
 //
 // Live mode builds the world once, then steps that same world in fixed ticks
 // (clock.ts) and redraws on a frame counter. A dial that changes the build
-// (seed, count, p, size) builds afresh at tick 0; the force dials apply from
+// (seed, count, rules, size) builds afresh at tick 0; the force dials apply from
 // the next tick on.
 
 import { useDialKitController } from "dialkit";
@@ -17,6 +17,8 @@ import { TICK, ticksFor } from "./clock.ts";
 import { drawList } from "./draw.ts";
 import type { DiagramConfig, Slot } from "./pipeline.ts";
 import { build, step, ticksRun } from "./pipeline.ts";
+import { pickedRules, ruleDials, ruleSlots, SLOT_DEFAULTS } from "./rule-dials.ts";
+import { restyle, styles } from "./styles.ts";
 import { SvgRenderer } from "./svg-renderer.tsx";
 import { batch } from "./svg-batch.ts";
 import { forceDefaults } from "./systems/force.ts";
@@ -39,13 +41,22 @@ const buttonStyle: CSSProperties = {
 };
 
 export default function Diagen() {
+  // The rule picked in each slot's select. Each slot shows its rule's params,
+  // so the dial config depends on the dial values: this mirrors the selects
+  // into state, one render behind.
+  const [picked, setPicked] = useState(() => SLOT_DEFAULTS.map((d) => d.rule));
+
   const { values: p, setValue, getValues } = useDialKitController(
     "Diagen",
     {
       seed: [1, 1, 9999, 1],
       count: [150, 2, 1000, 1],
-      p: [0.02, 0, 0.2, 0.001],
       height: [520, HEIGHT_MIN, 900, 10],
+      style: {
+        type: "select",
+        options: Object.values(styles).map((s) => ({ value: s.id, label: s.label })),
+        default: "network",
+      },
       // Static builds once. Live keeps stepping the force layout: springs
       // along connectors, a push between every pair, a pull to the centre.
       live: {
@@ -57,6 +68,7 @@ export default function Diagen() {
         damping: [forceDefaults.damping, 0, 20, 0.1],
       },
       regenerate: { type: "action", label: "Regenerate" },
+      rules: ruleDials(picked),
     },
     {
       // Regenerate moves to the next seed, so every picture it shows can be
@@ -66,6 +78,13 @@ export default function Diagen() {
       },
     },
   );
+
+  const rulesNow = p.rules as unknown as Parameters<typeof ruleSlots>[0];
+  const pickedNow = pickedRules(rulesNow).join();
+  useEffect(() => setPicked(pickedNow.split(",")), [pickedNow]);
+  // The slots as a string, so the world rebuilds only when a rule dial changes,
+  // not on every dial (the style dial restyles without a rebuild).
+  const rulesKey = JSON.stringify(ruleSlots(rulesNow));
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -109,17 +128,19 @@ export default function Diagen() {
   ];
 
   // Built once per change to what build() reads, then stepped in place. A
-  // switch of mode builds afresh too, so static always shows tick 0.
+  // switch of mode builds afresh too, so static always shows tick 0. The
+  // style dial isn't one of those: the world is restyled in place below, so
+  // switching looks never regenerates a node or connector, or restarts a run.
   const built = useMemo(() => {
     if (width <= 2 * PAD) return null;
     const config: DiagramConfig = {
       seed,
       generators: [{ id: "scatter", params: { count } }],
-      rules: [{ id: "random-chance", params: { p: p.p } }],
+      rules: JSON.parse(rulesKey) as DiagramConfig["rules"],
       style: "network",
     };
     return { config, world: build(config, { width: width - 2 * PAD, height: height - 2 * PAD }) };
-  }, [seed, count, p.p, width, height, live, restarts]);
+  }, [seed, count, rulesKey, width, height, live, restarts]);
   const world = built?.world ?? null;
 
   /** One tick of the built world, with the force dials as they are now. */
@@ -127,9 +148,13 @@ export default function Diagen() {
     if (built) step(built.world, { ...built.config, systems: systems.current }, TICK);
   };
 
+  // Looks don't depend on where nodes are, so a restyle per style change is
+  // enough; it isn't redone every frame.
+  const styled = useMemo(() => (world ? restyle(world, p.style) : null), [world, p.style]);
+
   // Batched here, not in the renderer: a few long paths are a cheap prop for
   // React to compare every frame, where thousands of items are not.
-  const items = useMemo(() => (world ? batch(drawList(world)) : []), [world, frame]);
+  const items = useMemo(() => (styled ? batch(drawList(styled)) : []), [styled, p.style, frame]);
 
   // Reduced motion can change while the page is open: follow it, but only to
   // stop, never to start something the reader paused.

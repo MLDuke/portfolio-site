@@ -5,14 +5,14 @@
 //
 // This file also holds the contracts every generator, rule and style meets.
 
-import { Node, Origin } from "./components.ts";
+import { Connector, Node, Origin } from "./components.ts";
 import type { Component, Entity } from "./ecs.ts";
 import { World } from "./ecs.ts";
 import { generators } from "./generators/index.ts";
 import { connect } from "./graph.ts";
 import type { Rng } from "./rng.ts";
 import { fork } from "./rng.ts";
-import { combinedScorer } from "./rules/index.ts";
+import { slotScorers, strongestSlot, union } from "./rules/index.ts";
 import { styles } from "./styles.ts";
 import { systems } from "./systems/index.ts";
 
@@ -70,10 +70,16 @@ export interface TickSystem<P> {
   step(world: World, params: P, dt: number, ctx: Ctx): void;
 }
 
-/** One generator or rule in a slot, with its params. */
+/**
+ * One generator or rule in a slot, with its params. A slot's number is its
+ * index in the list, and it keeps that number while switched off: a disabled
+ * slot stays in the list with `enabled: false` rather than being removed, so
+ * 'rule:2' always means the third slot. Absent means on.
+ */
 export interface Slot {
   id: string;
   params: Record<string, unknown>;
+  enabled?: boolean;
 }
 
 export interface DiagramConfig {
@@ -100,7 +106,12 @@ export function build(config: DiagramConfig, bounds: Bounds): World {
     }
   });
 
-  connectAll(world, combinedScorer(world, config.rules), fork(config.seed, "connect"));
+  const ruleSlots = slotScorers(world, config.rules);
+  connectAll(world, union(ruleSlots.map((s) => s.score)), fork(config.seed, "connect"));
+  for (const c of world.query(Connector)) {
+    const { from, to } = world.get(c, Connector)!;
+    world.add(c, Origin, { by: `rule:${strongestSlot(ruleSlots, from, to)}` });
+  }
 
   const style = styles[config.style];
   if (!style) throw new Error(`build: no style "${config.style}"`);
@@ -115,7 +126,7 @@ export function build(config: DiagramConfig, bounds: Bounds): World {
 const runs = new WeakMap<World, { bounds: Bounds; rng: Rng; ticks: number }>();
 
 /**
- * Runs one tick of length dt: every system in config.systems, in order. The
+ * Runs one tick of length dt: every enabled system in config.systems, in order. The
  * world must come from build(), and is changed in place. The tick stream was
  * forked from the seed it was built with, so the same config and the same
  * ticks give the same world.
@@ -124,6 +135,7 @@ export function step(world: World, config: DiagramConfig, dt: number): void {
   const run = runs.get(world);
   if (!run) throw new Error("step: the world wasn't made by build()");
   for (const slot of config.systems ?? []) {
+    if (slot.enabled === false) continue;
     const system = systems[slot.id];
     if (!system) throw new Error(`step: no system "${slot.id}"`);
     system.step(world, { ...system.defaults, ...slot.params }, dt, { rng: run.rng, bounds: run.bounds });

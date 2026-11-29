@@ -7,19 +7,21 @@ the world.
 | File | What it holds |
 |---|---|
 | `ecs.ts` | `World`, `defineComponent`, `defineTag`. One `Map` per component; `query` returns ascending ids. |
-| `components.ts` | Every component. Data components (`Colour`, `Weight`, `Label`) are written by generators and rules; look components (`NodeShape`, `Fill`, `Stroke`, …) only by styles. |
+| `components.ts` | Every component. Data components (`Colour`, `Weight`, `Label`) are written by generators and rules; look components (`NodeShape`, `Fill`, `Stroke`, `Caption`, …) only by styles. |
 | `graph.ts` | `connect`, `disconnect`, `removeNode`, `connectorsOf`. At most one connector per node pair, in either direction. |
 | `rng.ts` | `mulberry32` and `fork(seed, label)`, so each phase and slot draws from its own seeded stream. |
 | `pipeline.ts` | The contracts (`Ctx`, `NodeGenerator`, `ConnectionRule`, `Style`, `TickSystem`, `DiagramConfig`), `build(config, bounds)`, `connectAll`, and `step(world, config, dt)` for live mode. |
 | `generators/` | One file per generator; `index.ts` is the registry. |
-| `rules/` | One file per rule; `index.ts` is the registry, `prepareRule` and the union of slots. |
-| `styles.ts` | The styles and their registry. |
+| `rules/` | One file per rule; `index.ts` is the registry, `prepareRule`, the union of slots (`combinedScorer`, `slotScorers`, `union`) and `strongestSlot`. |
+| `colour.ts` | sRGB ↔ OKLab, ΔE OK distance, and hex. The colour rule compares colours in OKLab. |
+| `styles.ts` | The styles (network, curved network, diagram), their registry, and `restyle`, which swaps a built world's look in place. |
 | `systems/` | Tick systems, one per file; `index.ts` is the registry. `force.ts` is the force layout. |
 | `clock.ts` | The fixed timestep: `TICK`, and `ticksFor`, which turns a frame's real time into at most 4 ticks. |
-| `draw.ts` | `drawList(world)`: the world as a plain list of shapes, the renderer's only input. |
+| `draw.ts` | `drawList(world)`: the world as a plain list of shapes (circles, lines, curves, elbow paths, boxes, text), the renderer's only input. |
 | `svg-renderer.tsx` | Draws a draw list as SVG. |
 | `svg-batch.ts` | `batch(items)`: merges runs of same-styled lines and dots into single paths, so live mode redraws a few elements instead of thousands. |
 | `testing.ts` | Snapshot and hash helpers for the tests. |
+| `rule-dials.ts` | The rule-slot dials: an enabled toggle, a rule select and the picked rule's params per slot, and reading them back as slots. |
 | `index.tsx` | The sketch: dials, stage size, the renderer. |
 
 Tests sit beside the code (`*.test.ts`) and run under `node:test`. The
@@ -29,6 +31,15 @@ covered by registering it.
 
 A rule lists the data components it reads in `needs`; `prepareRule` makes any
 node missing one score 0, so a rule never has to check for itself.
+
+Rule slots combine as a union, `1 − Π(1 − pᵢ)`: the chance that at least one
+rule connects the pair. Each connector's `Origin` names the slot that gave it
+the highest score (`rule:1`), ties going to the lower slot.
+
+A slot switched off stays in the config with `enabled: false` (absent means
+on); it isn't removed. So a slot's number is always its place in the list:
+switching off the first slot leaves the second slot's connectors as `rule:1`.
+Generator slots follow the same rule.
 
 Live mode builds once, then calls `step` on that same world, a fixed tick at a
 time. `step` runs each system in `config.systems` with the world's own tick
@@ -46,6 +57,12 @@ _Avoid_: weight, probability (for this)
 A component that says what an entity is or where it is: its position, colour,
 weight, label, origin or life. Generators, rules and tick systems write these.
 
+**Slot**:
+One numbered place in the config for a generator or a rule, with its params
+and an on/off switch. Its number is its place in the list, and doesn't change
+when it, or any other slot, is switched off. The dials show slots from 1; the
+config and `Origin` count from 0.
+
 **Tick**:
 One fixed-length step of live mode's simulation. A run is defined by its ticks,
 so tick N is the same on any machine, however fast it draws.
@@ -57,6 +74,16 @@ or changing anything `build` reads starts a new run. The same config gives the
 same run.
 
 **Look component**:
-A component that says how an entity is drawn: its shape, fill or stroke. Only
-styles write these.
+A component that says how an entity is drawn: its shape, fill, stroke or
+caption. Only styles write these.
 _Avoid_: style component
+
+**Caption**:
+The text a box node shows, with its colour swatch. A style derives it from the
+node's `Label` and `Colour`, or generates one (`N12`) when there's no `Label`.
+It's a look, so the node's data never changes.
+_Avoid_: label (that's the data the caption is made from)
+
+**Elbow**:
+A connector drawn as three straight runs at right angles, turning at the
+midpoint. It runs first along whichever axis its ends are further apart on.
