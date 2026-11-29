@@ -28,4 +28,5 @@ turn the same graph into a network of dots and lines, or a diagram of labelled
 boxes and elbow connectors. It runs once from a seed, or live, with a force
 layout moving the nodes and connections forming and breaking over time.
 
-Work in progress: so far only the ECS core exists.
+Work in progress: so far one generator (random scatter), one rule (random
+chance) and one style (network) exist.
