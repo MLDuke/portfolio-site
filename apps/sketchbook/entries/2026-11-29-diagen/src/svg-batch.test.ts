@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { DrawItem } from "./draw.ts";
-import { batch } from "./svg-batch.ts";
+import { ALPHA_STEPS, batch } from "./svg-batch.ts";
 
 type Line = Extract<DrawItem, { kind: "line" }>;
 
@@ -33,9 +33,30 @@ describe("batch", () => {
     assert.deepEqual(out.map((b) => b.kind), ["lines", "dots", "lines", "lines", "dots"]);
   });
 
-  it("leaves translucent lines alone", () => {
-    const faded = line(0, "#888", 0.5);
-    assert.deepEqual(batch([line(0), faded, line(1)]).map((b) => b.kind), ["lines", "line", "lines"]);
+  it("merges translucent lines by alpha bucket, one path per bucket", () => {
+    const out = batch([line(0), line(10, "#888", 0.5), line(20), line(30, "#888", 0.51), line(40, "#888", 0.25)]);
+    assert.deepEqual(
+      out.map((b) => (b.kind === "lines" ? [b.alpha ?? 1, b.d.split("M").length - 1] : b.kind)),
+      [
+        [1, 2],
+        [0.5, 2],
+        [0.25, 1],
+      ],
+    );
+  });
+
+  it("keeps each bucket's paths within its run of strokes", () => {
+    const out = batch([line(0, "#888", 0.5), line(1, "#f00", 0.5), line(2, "#888", 0.5)]);
+    assert.deepEqual(out.map((b) => b.kind === "lines" && b.stroke), ["#888", "#f00", "#888"]);
+  });
+
+  it("drops lines that round to no opacity", () => {
+    assert.deepEqual(batch([line(0, "#888", 0.01)]), []);
+  });
+
+  it("caps a run of fading lines at ALPHA_STEPS paths", () => {
+    const fading = Array.from({ length: 500 }, (_, i) => line(i, "#888", i / 499));
+    assert.ok(batch(fading).length <= ALPHA_STEPS);
   });
 
   it("rounds to a hundredth of a pixel", () => {

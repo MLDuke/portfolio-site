@@ -9,7 +9,7 @@ import type { ForceParams } from "./force.ts";
 import { energy, force, forceDefaults } from "./force.ts";
 
 const bounds = { width: 600, height: 400 };
-const ctx = { rng: fork(1, "tick"), bounds };
+const ctx = { rng: fork(1, "tick"), bounds, rules: [] };
 
 function node(w: World, x: number, y: number) {
   const n = w.spawn();

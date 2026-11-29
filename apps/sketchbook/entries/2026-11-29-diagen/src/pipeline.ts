@@ -62,15 +62,23 @@ export interface Style {
 }
 
 /**
+ * What a tick system gets beyond Ctx: the config's rule slots as they are at
+ * this tick, so a rule changed mid-run reaches rewiring without a rebuild.
+ */
+export interface TickCtx extends Ctx {
+  rules: Slot[];
+}
+
+/**
  * Runs once per tick in live mode. Writes data components only (Position,
- * Velocity, later Life). dt is the tick's fixed length in seconds, never the
- * frame's, so a run replays the same on any machine.
+ * Velocity, Life, and connectors with their Origin). dt is the tick's fixed
+ * length in seconds, never the frame's, so a run replays the same on any machine.
  */
 export interface TickSystem<P> {
   id: string;
   label: string;
   defaults: P;
-  step(world: World, params: P, dt: number, ctx: Ctx): void;
+  step(world: World, params: P, dt: number, ctx: TickCtx): void;
 }
 
 /**
@@ -147,7 +155,8 @@ const runs = new WeakMap<World, { bounds: Bounds; rng: Rng; ticks: number; place
  * Runs one tick of length dt: every enabled system in config.systems, in order. The
  * world must come from build(), and is changed in place. The tick stream was
  * forked from the seed it was built with, so the same config and the same
- * ticks give the same world.
+ * ticks give the same world. Systems see config.rules as passed to this tick,
+ * which may differ from the rules the world was built with.
  */
 export function step(world: World, config: DiagramConfig, dt: number): void {
   const run = runs.get(world);
@@ -156,7 +165,11 @@ export function step(world: World, config: DiagramConfig, dt: number): void {
     if (slot.enabled === false) continue;
     const system = systems[slot.id];
     if (!system) throw new Error(`step: no system "${slot.id}"`);
-    system.step(world, { ...system.defaults, ...slot.params }, dt, { rng: run.rng, bounds: run.bounds });
+    system.step(world, { ...system.defaults, ...slot.params }, dt, {
+      rng: run.rng,
+      bounds: run.bounds,
+      rules: config.rules,
+    });
   }
   run.ticks++;
 }
