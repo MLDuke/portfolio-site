@@ -12,11 +12,13 @@ the world.
 | `rng.ts` | `mulberry32` and `fork(seed, label)`, so each phase and slot draws from its own seeded stream. |
 | `pipeline.ts` | The contracts (`Ctx`, `NodeGenerator`, `ConnectionRule`, `Style`, `DiagramConfig`), `build(config, bounds)` and `connectAll`. |
 | `generators/` | One file per generator; `index.ts` is the registry. |
-| `rules/` | One file per rule; `index.ts` is the registry, `prepareRule` and the union of slots. |
+| `rules/` | One file per rule; `index.ts` is the registry, `prepareRule`, the union of slots (`combinedScorer`, `slotScorers`, `union`) and `strongestSlot`. |
+| `colour.ts` | sRGB ↔ OKLab, ΔE OK distance, and hex. The colour rule compares colours in OKLab. |
 | `styles.ts` | The styles (network, curved network, diagram), their registry, and `restyle`, which swaps a built world's look in place. |
 | `draw.ts` | `drawList(world)`: the world as a plain list of shapes (circles, lines, curves, elbow paths, boxes, text), the renderer's only input. |
 | `svg-renderer.tsx` | Draws a draw list as SVG. |
 | `testing.ts` | Snapshot and hash helpers for the tests. |
+| `rule-dials.ts` | The rule-slot dials: an enabled toggle, a rule select and the picked rule's params per slot, and reading them back as slots. |
 | `index.tsx` | The sketch: dials, stage size, the renderer. |
 
 Tests sit beside the code (`*.test.ts`) and run under `node:test`. The
@@ -26,6 +28,15 @@ covered by registering it.
 
 A rule lists the data components it reads in `needs`; `prepareRule` makes any
 node missing one score 0, so a rule never has to check for itself.
+
+Rule slots combine as a union, `1 − Π(1 − pᵢ)`: the chance that at least one
+rule connects the pair. Each connector's `Origin` names the slot that gave it
+the highest score (`rule:1`), ties going to the lower slot.
+
+A slot switched off stays in the config with `enabled: false` (absent means
+on); it isn't removed. So a slot's number is always its place in the list:
+switching off the first slot leaves the second slot's connectors as `rule:1`.
+Generator slots follow the same rule.
 
 ## Language
 
@@ -37,6 +48,12 @@ _Avoid_: weight, probability (for this)
 **Data component**:
 A component that says what an entity is or where it is: its position, colour,
 weight, label, origin or life. Generators, rules and tick systems write these.
+
+**Slot**:
+One numbered place in the config for a generator or a rule, with its params
+and an on/off switch. Its number is its place in the list, and doesn't change
+when it, or any other slot, is switched off. The dials show slots from 1; the
+config and `Origin` count from 0.
 
 **Tick**:
 One fixed-length step of live mode's simulation. A run is defined by its ticks,

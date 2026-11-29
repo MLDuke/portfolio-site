@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { drawList } from "./draw.ts";
 import type { DiagramConfig } from "./pipeline.ts";
 import { build } from "./pipeline.ts";
+import { pickedRules, ruleDials, ruleSlots, SLOT_DEFAULTS } from "./rule-dials.ts";
 import { restyle, styles } from "./styles.ts";
 import { SvgRenderer } from "./svg-renderer.tsx";
 
@@ -18,12 +19,16 @@ const PAD = 12;
 const HEIGHT_MIN = 240;
 
 export default function Diagen() {
+  // The rule picked in each slot's select. Each slot shows its rule's params,
+  // so the dial config depends on the dial values: this mirrors the selects
+  // into state, one render behind.
+  const [picked, setPicked] = useState(() => SLOT_DEFAULTS.map((d) => d.rule));
+
   const { values: p, setValue, getValues } = useDialKitController(
     "Diagen",
     {
       seed: [1, 1, 9999, 1],
       count: [150, 2, 1000, 1],
-      p: [0.02, 0, 0.2, 0.001],
       height: [520, HEIGHT_MIN, 900, 10],
       style: {
         type: "select",
@@ -31,6 +36,7 @@ export default function Diagen() {
         default: "network",
       },
       regenerate: { type: "action", label: "Regenerate" },
+      rules: ruleDials(picked),
     },
     {
       // Regenerate moves to the next seed, so every picture it shows can be
@@ -40,6 +46,13 @@ export default function Diagen() {
       },
     },
   );
+
+  const rulesNow = p.rules as unknown as Parameters<typeof ruleSlots>[0];
+  const pickedNow = pickedRules(rulesNow).join();
+  useEffect(() => setPicked(pickedNow.split(",")), [pickedNow]);
+  // The slots as a string, so the world rebuilds only when a rule dial changes,
+  // not on every dial (the style dial restyles without a rebuild).
+  const rulesKey = JSON.stringify(ruleSlots(rulesNow));
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -64,11 +77,11 @@ export default function Diagen() {
     const config: DiagramConfig = {
       seed,
       generators: [{ id: "scatter", params: { count } }],
-      rules: [{ id: "random-chance", params: { p: p.p } }],
+      rules: JSON.parse(rulesKey) as DiagramConfig["rules"],
       style: "network",
     };
     return build(config, { width: width - 2 * PAD, height: height - 2 * PAD });
-  }, [seed, count, p.p, width, height]);
+  }, [seed, count, rulesKey, width, height]);
 
   const items = useMemo(() => (world ? drawList(restyle(world, p.style)) : []), [world, p.style]);
 

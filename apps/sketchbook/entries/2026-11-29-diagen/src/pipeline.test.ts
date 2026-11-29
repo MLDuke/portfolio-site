@@ -7,6 +7,7 @@ import { generators } from "./generators/index.ts";
 import type { DiagramConfig } from "./pipeline.ts";
 import { build, connectAll } from "./pipeline.ts";
 import { fork } from "./rng.ts";
+import { prepareRule, rules } from "./rules/index.ts";
 import { hashDrawList, nodePositions } from "./testing.ts";
 
 const bounds = { width: 600, height: 400 };
@@ -71,6 +72,64 @@ describe("build", () => {
   it("rejects an unknown generator or style", () => {
     assert.throws(() => build({ ...config(), generators: [{ id: "nope", params: {} }] }, bounds), /no generator/);
     assert.throws(() => build({ ...config(), style: "nope" }, bounds), /no style/);
+  });
+});
+
+describe("build with rule slots", () => {
+  const withRules = (rules: DiagramConfig["rules"]): DiagramConfig => ({ ...config(), rules });
+  const origins = (w: World) => w.query(Connector).map((c) => w.get(c, Origin)?.by);
+
+  it("doesn't move the nodes when the rules change", () => {
+    const one = build(config(), bounds);
+    const other = build(
+      withRules([
+        { id: "k-nearest", params: { k: 4 } },
+        { id: "distance", params: {} },
+      ]),
+      bounds,
+    );
+    assert.deepEqual(nodePositions(one), nodePositions(other));
+  });
+
+  it("tags each connector with the slot that gave it the highest chance", () => {
+    // k-nearest scores 1 for its pairs and beats p = 0.2; the rest come from slot 1.
+    const w = build(
+      withRules([
+        { id: "random-chance", params: { p: 0.2 } },
+        { id: "k-nearest", params: { k: 1 } },
+      ]),
+      bounds,
+    );
+    const knn = prepareRule(w, rules["k-nearest"], { k: 1 });
+    for (const c of w.query(Connector)) {
+      const { from, to } = w.get(c, Connector)!;
+      assert.equal(w.get(c, Origin)?.by, knn(from, to) === 1 ? "rule:1" : "rule:0");
+    }
+    assert.deepEqual(new Set(origins(w)), new Set(["rule:0", "rule:1"]));
+  });
+
+  it("keeps a slot's number when an earlier one is switched off", () => {
+    const w = build(
+      withRules([
+        { id: "random-chance", params: { p: 1 }, enabled: false },
+        { id: "random-chance", params: { p: 0.1 } },
+      ]),
+      bounds,
+    );
+    assert.ok(connectors(w) > 0);
+    assert.deepEqual(new Set(origins(w)), new Set(["rule:1"]));
+  });
+
+  it("builds the same as one rule alone when the other slots are off", () => {
+    const alone = build(config(), bounds);
+    const slotted = build(
+      withRules([
+        { id: "random-chance", params: { p: 0.05 } },
+        { id: "distance", params: {}, enabled: false },
+      ]),
+      bounds,
+    );
+    assert.equal(hashDrawList(drawList(alone)), hashDrawList(drawList(slotted)));
   });
 });
 
