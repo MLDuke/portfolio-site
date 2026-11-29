@@ -14,6 +14,7 @@ import type { Rng } from "./rng.ts";
 import { fork } from "./rng.ts";
 import { combinedScorer } from "./rules/index.ts";
 import { styles } from "./styles.ts";
+import { systems } from "./systems/index.ts";
 
 export interface Bounds {
   width: number;
@@ -57,6 +58,18 @@ export interface Style {
   apply(world: World): void;
 }
 
+/**
+ * Runs once per tick in live mode. Writes data components only (Position,
+ * Velocity, later Life). dt is the tick's fixed length in seconds, never the
+ * frame's, so a run replays the same on any machine.
+ */
+export interface TickSystem<P> {
+  id: string;
+  label: string;
+  defaults: P;
+  step(world: World, params: P, dt: number, ctx: Ctx): void;
+}
+
 /** One generator or rule in a slot, with its params. */
 export interface Slot {
   id: string;
@@ -68,6 +81,8 @@ export interface DiagramConfig {
   generators: Slot[];
   rules: Slot[];
   style: string;
+  /** Tick systems, run in order by step(). Live mode only; build() ignores them. */
+  systems?: Slot[];
 }
 
 /** Builds the whole diagram from scratch. Same config and bounds, same world. */
@@ -91,7 +106,34 @@ export function build(config: DiagramConfig, bounds: Bounds): World {
   if (!style) throw new Error(`build: no style "${config.style}"`);
   style.apply(world);
 
+  runs.set(world, { bounds, rng: fork(config.seed, "tick"), ticks: 0 });
   return world;
+}
+
+// What step() needs that the world doesn't hold: the bounds it was built in,
+// and its one tick stream, forked once so every tick draws the next numbers.
+const runs = new WeakMap<World, { bounds: Bounds; rng: Rng; ticks: number }>();
+
+/**
+ * Runs one tick of length dt: every system in config.systems, in order. The
+ * world must come from build(), and is changed in place. The tick stream was
+ * forked from the seed it was built with, so the same config and the same
+ * ticks give the same world.
+ */
+export function step(world: World, config: DiagramConfig, dt: number): void {
+  const run = runs.get(world);
+  if (!run) throw new Error("step: the world wasn't made by build()");
+  for (const slot of config.systems ?? []) {
+    const system = systems[slot.id];
+    if (!system) throw new Error(`step: no system "${slot.id}"`);
+    system.step(world, { ...system.defaults, ...slot.params }, dt, { rng: run.rng, bounds: run.bounds });
+  }
+  run.ticks++;
+}
+
+/** How many ticks step() has run on this world. 0 for a fresh build. */
+export function ticksRun(world: World): number {
+  return runs.get(world)?.ticks ?? 0;
 }
 
 /**

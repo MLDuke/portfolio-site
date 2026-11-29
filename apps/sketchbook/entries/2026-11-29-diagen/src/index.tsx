@@ -4,17 +4,39 @@
 //
 // This file is the React shell: dials, stage size, and handing the draw list
 // to the renderer. The renderer sees only the draw list, never the world.
+//
+// Live mode builds the world once, then steps that same world in fixed ticks
+// (clock.ts) and redraws on a frame counter. A dial that changes the build
+// (seed, count, p, size) builds afresh at tick 0; the force dials apply from
+// the next tick on.
 
 import { useDialKitController } from "dialkit";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
+import { TICK, ticksFor } from "./clock.ts";
 import { drawList } from "./draw.ts";
-import type { DiagramConfig } from "./pipeline.ts";
-import { build } from "./pipeline.ts";
+import type { DiagramConfig, Slot } from "./pipeline.ts";
+import { build, step, ticksRun } from "./pipeline.ts";
 import { SvgRenderer } from "./svg-renderer.tsx";
+import { batch } from "./svg-batch.ts";
+import { forceDefaults } from "./systems/force.ts";
 
 // Room around the bounds, so a dot on the edge isn't clipped.
 const PAD = 12;
 const HEIGHT_MIN = 240;
+// Live mode's node budget (MDU-83). Past it, live mode uses the first 500.
+const LIVE_MAX_NODES = 500;
+
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+const buttonStyle: CSSProperties = {
+  padding: "6px 12px",
+  borderRadius: 8,
+  border: "1px solid #333",
+  background: "#1e2027",
+  color: "inherit",
+  cursor: "pointer",
+};
 
 export default function Diagen() {
   const { values: p, setValue, getValues } = useDialKitController(
@@ -24,6 +46,16 @@ export default function Diagen() {
       count: [150, 2, 1000, 1],
       p: [0.02, 0, 0.2, 0.001],
       height: [520, HEIGHT_MIN, 900, 10],
+      // Static builds once. Live keeps stepping the force layout: springs
+      // along connectors, a push between every pair, a pull to the centre.
+      live: {
+        mode: { type: "select", options: ["static", "live"], default: "static" },
+        springLength: [forceDefaults.springLength, 5, 200, 1],
+        springStrength: [forceDefaults.springStrength, 0, 20, 0.1],
+        repulsion: [forceDefaults.repulsion, 0, 100000, 500],
+        centrePull: [forceDefaults.centrePull, 0, 3, 0.01],
+        damping: [forceDefaults.damping, 0, 20, 0.1],
+      },
       regenerate: { type: "action", label: "Regenerate" },
     },
     {
@@ -47,23 +79,118 @@ export default function Diagen() {
     return () => ro.disconnect();
   }, []);
 
+  const live = p.live.mode === "live";
   const height = Math.max(HEIGHT_MIN, Math.round(p.height));
   const seed = Math.round(p.seed);
-  const count = Math.round(p.count);
+  const asked = Math.round(p.count);
+  const count = live ? Math.min(asked, LIVE_MAX_NODES) : asked;
 
-  const items = useMemo(() => {
-    if (width <= 2 * PAD) return [];
+  // Bumped by "restart", to build the same world again at tick 0.
+  const [restarts, setRestarts] = useState(0);
+  // Bumped after the world is stepped, to redraw it.
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(() => !window.matchMedia(REDUCED_MOTION).matches);
+  const running = live && playing;
+
+  // The force dials, read by the loop at every tick, so moving one doesn't
+  // rebuild: it changes the run from the next tick on.
+  const systems = useRef<Slot[]>([]);
+  systems.current = [
+    {
+      id: "force",
+      params: {
+        springLength: p.live.springLength,
+        springStrength: p.live.springStrength,
+        repulsion: p.live.repulsion,
+        centrePull: p.live.centrePull,
+        damping: p.live.damping,
+      },
+    },
+  ];
+
+  // Built once per change to what build() reads, then stepped in place. A
+  // switch of mode builds afresh too, so static always shows tick 0.
+  const built = useMemo(() => {
+    if (width <= 2 * PAD) return null;
     const config: DiagramConfig = {
       seed,
       generators: [{ id: "scatter", params: { count } }],
       rules: [{ id: "random-chance", params: { p: p.p } }],
       style: "network",
     };
-    return drawList(build(config, { width: width - 2 * PAD, height: height - 2 * PAD }));
-  }, [seed, count, p.p, width, height]);
+    return { config, world: build(config, { width: width - 2 * PAD, height: height - 2 * PAD }) };
+  }, [seed, count, p.p, width, height, live, restarts]);
+  const world = built?.world ?? null;
+
+  /** One tick of the built world, with the force dials as they are now. */
+  const tick = () => {
+    if (built) step(built.world, { ...built.config, systems: systems.current }, TICK);
+  };
+
+  // Batched here, not in the renderer: a few long paths are a cheap prop for
+  // React to compare every frame, where thousands of items are not.
+  const items = useMemo(() => (world ? batch(drawList(world)) : []), [world, frame]);
+
+  // Reduced motion can change while the page is open: follow it, but only to
+  // stop, never to start something the reader paused.
+  useEffect(() => {
+    const mq = window.matchMedia(REDUCED_MOTION);
+    const onChange = () => mq.matches && setPlaying(false);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const tickRef = useRef(tick);
+  tickRef.current = tick;
+
+  // The frame loop. Real time only decides how many fixed ticks to run; the
+  // ticks themselves always get TICK, so a run replays exactly.
+  useEffect(() => {
+    if (!running || !world) return;
+    let raf = 0;
+    let last: number | null = null;
+    let carry = 0;
+    const onFrame = (now: number) => {
+      const due = ticksFor(carry, last === null ? 0 : (now - last) / 1000);
+      last = now;
+      carry = due.carry;
+      for (let i = 0; i < due.ticks; i++) tickRef.current();
+      if (due.ticks > 0) setFrame((f) => f + 1);
+      raf = requestAnimationFrame(onFrame);
+    };
+    raf = requestAnimationFrame(onFrame);
+    return () => cancelAnimationFrame(raf);
+  }, [running, world]);
+
+  const stepOnce = () => {
+    tick();
+    setFrame((f) => f + 1);
+  };
 
   return (
-    <div ref={containerRef} style={{ width: "100%" }}>
+    <div ref={containerRef} style={{ width: "100%", display: "flex", flexDirection: "column", gap: 16 }}>
+      {live && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "#8b93a5" }}>
+          <button onClick={() => setPlaying((v) => !v)} style={buttonStyle}>
+            {playing ? "pause" : "play"}
+          </button>
+          <button
+            onClick={stepOnce}
+            disabled={playing}
+            title={playing ? "Pause to step one tick at a time" : undefined}
+            style={{ ...buttonStyle, opacity: playing ? 0.5 : 1, cursor: playing ? "default" : "pointer" }}
+          >
+            step
+          </button>
+          <button onClick={() => setRestarts((r) => r + 1)} style={buttonStyle}>
+            restart
+          </button>
+          <span style={{ fontVariantNumeric: "tabular-nums" }}>
+            tick {world ? ticksRun(world) : 0}
+            {asked > count && ` · live mode runs the first ${LIVE_MAX_NODES} of ${asked} nodes`}
+          </span>
+        </div>
+      )}
       {width > 0 && <SvgRenderer items={items} width={width} height={height} pad={PAD} />}
     </div>
   );
