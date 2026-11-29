@@ -3,13 +3,25 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Colour, Connector, Fill, Node, NodeShape, Stroke } from "./components.ts";
+import {
+  Caption,
+  Colour,
+  Connector,
+  ConnectorShape,
+  Fill,
+  Label,
+  lookComponents,
+  Node,
+  NodeShape,
+  Stroke,
+} from "./components.ts";
 import { World } from "./ecs.ts";
 import { generators } from "./generators/index.ts";
-import { connectAll } from "./pipeline.ts";
+import type { DiagramConfig } from "./pipeline.ts";
+import { build, connectAll } from "./pipeline.ts";
 import { fork } from "./rng.ts";
-import { styles } from "./styles.ts";
-import { dataSnapshot } from "./testing.ts";
+import { restyle, styles } from "./styles.ts";
+import { dataSnapshot, snapshot } from "./testing.ts";
 
 function graph(seed: number) {
   const world = new World();
@@ -45,5 +57,65 @@ describe("network style", () => {
     const [first, second] = world.query(Node);
     assert.equal(world.get(first, Fill)!.colour, "rgb(255 0 0)");
     assert.notEqual(world.get(second, Fill)!.colour, "rgb(255 0 0)");
+  });
+});
+
+describe("every style", () => {
+  it("sets a ConnectorShape on every connector", () => {
+    for (const [id, style] of Object.entries(styles)) {
+      const world = graph(4);
+      style.apply(world);
+      for (const c of world.query(Connector)) assert.ok(world.has(c, ConnectorShape), `${id}: connector ${c}`);
+    }
+  });
+});
+
+describe("diagram style", () => {
+  it("captions a node with its Label, or with a generated one", () => {
+    const world = graph(5);
+    const [first, second] = world.query(Node);
+    world.add(first, Label, { text: "Entry" });
+    styles.diagram.apply(world);
+    assert.equal(world.get(first, Caption)!.text, "Entry");
+    assert.equal(world.get(second, Caption)!.text, `N${second}`);
+  });
+
+  it("shows a swatch only for a node with a Colour", () => {
+    const world = graph(6);
+    styles.diagram.apply(world);
+    const [first, second] = world.query(Node);
+    assert.equal(world.get(first, Caption)!.swatch, "rgb(255 0 0)");
+    assert.equal(world.get(second, Caption)!.swatch, undefined);
+  });
+});
+
+describe("restyle", () => {
+  const config: DiagramConfig = {
+    seed: 7,
+    generators: [{ id: "scatter", params: { count: 25 } }],
+    rules: [{ id: "random-chance", params: { p: 0.2 } }],
+    style: "network",
+  };
+  const bounds = { width: 400, height: 300 };
+
+  it("switches looks without moving a node or changing a connection", () => {
+    const world = build(config, bounds);
+    const before = dataSnapshot(world);
+    for (const id of [...Object.keys(styles), "network"]) {
+      restyle(world, id);
+      assert.equal(dataSnapshot(world), before, id);
+    }
+  });
+
+  it("leaves the same look as building with that style", () => {
+    for (const id of Object.keys(styles)) {
+      const switched = restyle(build({ ...config, style: "diagram" }, bounds), id);
+      const built = build({ ...config, style: id }, bounds);
+      assert.equal(snapshot(switched, lookComponents), snapshot(built, lookComponents), id);
+    }
+  });
+
+  it("throws for an unknown style", () => {
+    assert.throws(() => restyle(new World(), "nope"), /no style "nope"/);
   });
 });
