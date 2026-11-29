@@ -68,3 +68,21 @@ export const ConnectorShape = defineComponent<{ kind: ConnectorShapeKind }>("Con
 /** CSS colour strings, so any renderer (SVG now, Canvas later) can use them as-is. */
 export const Fill = defineComponent<{ colour: string }>("Fill");
 export const Stroke = defineComponent<{ colour: string; width: number; dash?: number[] }>("Stroke");
+
+// The two kinds, as lists, so tests can check who writes what. Node and
+// Connector count as data: they say what an entity is.
+
+export const dataComponents = [
+  Node,
+  Connector,
+  Origin,
+  Position,
+  Velocity,
+  Pinned,
+  Colour,
+  Weight,
+  Label,
+  Life,
+] as const;
+
+export const lookComponents = [NodeShape, ConnectorShape, Fill, Stroke] as const;

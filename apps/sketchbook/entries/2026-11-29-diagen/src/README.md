@@ -10,9 +10,22 @@ the world.
 | `components.ts` | Every component. Data components (`Colour`, `Weight`, `Label`) are written by generators and rules; look components (`NodeShape`, `Fill`, `Stroke`, …) only by styles. |
 | `graph.ts` | `connect`, `disconnect`, `removeNode`, `connectorsOf`. At most one connector per node pair, in either direction. |
 | `rng.ts` | `mulberry32` and `fork(seed, label)`, so each phase and slot draws from its own seeded stream. |
-| `index.tsx` | The sketch. A placeholder until the first slice renders. |
+| `pipeline.ts` | The contracts (`Ctx`, `NodeGenerator`, `ConnectionRule`, `Style`, `DiagramConfig`), `build(config, bounds)` and `connectAll`. |
+| `generators/` | One file per generator; `index.ts` is the registry. |
+| `rules/` | One file per rule; `index.ts` is the registry, `prepareRule` and the union of slots. |
+| `styles.ts` | The styles and their registry. |
+| `draw.ts` | `drawList(world)`: the world as a plain list of shapes, the renderer's only input. |
+| `svg-renderer.tsx` | Draws a draw list as SVG. |
+| `testing.ts` | Snapshot and hash helpers for the tests. |
+| `index.tsx` | The sketch: dials, stage size, the renderer. |
 
-Tests sit beside the code (`*.test.ts`) and run under `node:test`.
+Tests sit beside the code (`*.test.ts`) and run under `node:test`. The
+registry tests (`generators/generators.test.ts`, `rules/rules.test.ts`,
+`styles.test.ts`) loop over every entry, so a new generator, rule or style is
+covered by registering it.
+
+A rule lists the data components it reads in `needs`; `prepareRule` makes any
+node missing one score 0, so a rule never has to check for itself.
 
 ## Language
 
