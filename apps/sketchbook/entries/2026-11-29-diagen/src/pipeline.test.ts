@@ -5,7 +5,7 @@ import { drawList } from "./draw.ts";
 import { World } from "./ecs.ts";
 import { generators } from "./generators/index.ts";
 import type { DiagramConfig, Slot } from "./pipeline.ts";
-import { build, connectAll } from "./pipeline.ts";
+import { build, connectAll, nodesPlaced } from "./pipeline.ts";
 import { fork } from "./rng.ts";
 import { prepareRule, rules } from "./rules/index.ts";
 import { hashDrawList, nodePositions } from "./testing.ts";
@@ -111,6 +111,34 @@ describe("generator slots", () => {
     const same: Slot = { id: "scatter", params: { count: 20 } };
     const w = build({ ...config(), generators: [same, same] }, bounds);
     assert.notDeepEqual(positionsBy(w, "gen:0"), positionsBy(w, "gen:1"));
+  });
+});
+
+describe("maxNodes", () => {
+  const slots: Slot[] = [
+    { id: "scatter", params: { count: 30 } },
+    { id: "jittered-grid", params: { cols: 5, rows: 4, jitter: 0.4 } },
+  ];
+  const capped = (maxNodes?: number): DiagramConfig => ({ ...config(), generators: slots, maxNodes });
+
+  it("keeps the first nodes placed, in slot order, and counts them all", () => {
+    const all = build(capped(), bounds);
+    const some = build(capped(40), bounds);
+    assert.equal(nodePositions(all).length, 50);
+    assert.deepEqual(nodePositions(some), nodePositions(all).slice(0, 40));
+    assert.equal(nodesPlaced(some), 50);
+    assert.equal(nodesPlaced(all), 50);
+  });
+
+  it("drops nodes before connecting, so no connector reaches a dropped node", () => {
+    const w = build({ ...capped(10), rules: [{ id: "random-chance", params: { p: 1 } }] }, bounds);
+    assert.equal(connectors(w), (10 * 9) / 2);
+  });
+
+  it("is the same as asking scatter for fewer nodes", () => {
+    const fewer = build(config({ count: 25 }), bounds);
+    const capAt = build({ ...config({ count: 60 }), maxNodes: 25 }, bounds);
+    assert.deepEqual(nodePositions(capAt), nodePositions(fewer));
   });
 });
 
