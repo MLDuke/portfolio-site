@@ -7,14 +7,14 @@ the world.
 | File | What it holds |
 |---|---|
 | `ecs.ts` | `World`, `defineComponent`, `defineTag`. One `Map` per component; `query` returns ascending ids. |
-| `components.ts` | Every component. Data components (`Colour`, `Weight`, `Label`) are written by generators and rules; look components (`NodeShape`, `Fill`, `Stroke`, …) only by styles. |
+| `components.ts` | Every component. Data components (`Colour`, `Weight`, `Label`) are written by generators and rules; look components (`NodeShape`, `Fill`, `Stroke`, `Caption`, …) only by styles. |
 | `graph.ts` | `connect`, `disconnect`, `removeNode`, `connectorsOf`. At most one connector per node pair, in either direction. |
 | `rng.ts` | `mulberry32` and `fork(seed, label)`, so each phase and slot draws from its own seeded stream. |
 | `pipeline.ts` | The contracts (`Ctx`, `NodeGenerator`, `ConnectionRule`, `Style`, `DiagramConfig`), `build(config, bounds)` and `connectAll`. |
 | `generators/` | One file per generator; `index.ts` is the registry. |
 | `rules/` | One file per rule; `index.ts` is the registry, `prepareRule` and the union of slots. |
-| `styles.ts` | The styles and their registry. |
-| `draw.ts` | `drawList(world)`: the world as a plain list of shapes, the renderer's only input. |
+| `styles.ts` | The styles (network, curved network, diagram), their registry, and `restyle`, which swaps a built world's look in place. |
+| `draw.ts` | `drawList(world)`: the world as a plain list of shapes (circles, lines, curves, elbow paths, boxes, text), the renderer's only input. |
 | `svg-renderer.tsx` | Draws a draw list as SVG. |
 | `testing.ts` | Snapshot and hash helpers for the tests. |
 | `index.tsx` | The sketch: dials, stage size, the renderer. |
@@ -44,6 +44,16 @@ so tick N is the same on any machine, however fast it draws.
 _Avoid_: frame (that's one redraw of the screen, which may run several ticks or none)
 
 **Look component**:
-A component that says how an entity is drawn: its shape, fill or stroke. Only
-styles write these.
+A component that says how an entity is drawn: its shape, fill, stroke or
+caption. Only styles write these.
 _Avoid_: style component
+
+**Caption**:
+The text a box node shows, with its colour swatch. A style derives it from the
+node's `Label` and `Colour`, or generates one (`N12`) when there's no `Label`.
+It's a look, so the node's data never changes.
+_Avoid_: label (that's the data the caption is made from)
+
+**Elbow**:
+A connector drawn as three straight runs at right angles, turning at the
+midpoint. It runs first along whichever axis its ends are further apart on.
